@@ -1,0 +1,180 @@
+/* Global design tokens and base element styles. Component-specific styles live in
+   each .svelte file. Light theme only, by design. */
+@import '@fontsource-variable/inter';
+
+:root {
+	--bg: #f5f5f4;
+	--surface: #ffffff;
+	--border: #e5e5e3;
+	--border-strong: #cdcdca;
+	--text: #1f2328;
+	--text-2: #5c6269;
+	--text-3: #a1a5aa;
+	--hover: #f0f0ee;
+	--danger: #b3261e;
+	--warn: #8a5a00;
+	--radius: 8px;
+	--font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--font);
+	font-size: 14px;
+	line-height: 1.5;
+	-webkit-font-smoothing: antialiased;
+	font-feature-settings: 'cv11', 'ss01';
+}
+
+h1,
+h2,
+h3,
+p {
+	margin: 0;
+}
+
+a {
+	color: inherit;
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+button {
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+}
+
+:focus-visible {
+	outline: 2px solid var(--text);
+	outline-offset: 2px;
+}
+
+/* Text fields */
+.field {
+	width: 100%;
+	padding: 7px 10px;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	line-height: 1.4;
+}
+.field:hover {
+	border-color: var(--border-strong);
+}
+.field:focus {
+	outline: none;
+	border-color: var(--text-2);
+}
+.field::placeholder {
+	color: var(--text-3);
+}
+textarea.field {
+	resize: vertical;
+	min-height: 64px;
+}
+
+/* Buttons */
+.button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 12px;
+	background: var(--surface);
+	border: 1px solid var(--border-strong);
+	border-radius: 6px;
+	font-size: 13px;
+	font-weight: 500;
+	text-decoration: none;
+	white-space: nowrap;
+}
+.button:hover {
+	background: var(--hover);
+}
+.button.primary {
+	background: var(--text);
+	border-color: var(--text);
+	color: #fff;
+}
+.button.primary:hover {
+	background: #000;
+}
+.button.quiet {
+	border-color: transparent;
+	background: none;
+	color: var(--text-2);
+}
+.button.quiet:hover {
+	background: var(--hover);
+	color: var(--text);
+}
+.button.danger {
+	color: var(--danger);
+}
+
+/* Checkbox */
+.check {
+	appearance: none;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	margin: 0;
+	background: var(--surface);
+	border: 1.5px solid var(--border-strong);
+	border-radius: 4px;
+	cursor: pointer;
+	display: inline-grid;
+	place-content: center;
+}
+.check:hover {
+	border-color: var(--text-2);
+}
+.check:checked {
+	background: var(--text);
+	border-color: var(--text);
+}
+.check:checked::after {
+	content: '';
+	width: 8px;
+	height: 4px;
+	border-left: 2px solid #fff;
+	border-bottom: 2px solid #fff;
+	transform: translateY(-1px) rotate(-45deg);
+}
+.check.small {
+	width: 14px;
+	height: 14px;
+}
+.check.small:checked::after {
+	width: 7px;
+	height: 3.5px;
+	border-width: 1.5px;
+}
+
+.label {
+	display: block;
+	margin-bottom: 4px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text-2);
+}
+
+.muted {
+	color: var(--text-2);
+}

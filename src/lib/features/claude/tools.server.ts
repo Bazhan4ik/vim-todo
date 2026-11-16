@@ -1,0 +1,235 @@
+// MCP tools exposed to Claude. One `server.registerTool` call per tool; to add a
+// capability, add a block here. There is deliberately no delete tool.
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import { createTask, updateTask } from '#lib/features/tasks/tasks.repo.server.ts';
+import { newId, type TaskPatch } from '#lib/features/tasks/types.ts';
+import { buildGetStartedBrief } from './brief.server';
+import {
+	describeNow,
+	describeTask,
+	findCategory,
+	loadContext,
+	parseDue,
+	resolveTask,
+	sortForClaude,
+	summarizeTask,
+	type ClaudeContext
+} from './context.server';
+
+const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
+const failure = (value: string) => ({ ...text(value), isError: true });
+
+const taskRef = z
+	.string()
+	.min(1)
+	.describe('Task id, or a few words from its title (e.g. "journal assignment").');
+const dueField = z
+	.string()
+	.describe(
+		'Deadline in the user\'s local time: "YYYY-MM-DD" (due that day) or "YYYY-MM-DDTHH:mm". Empty string clears it.'
+	);
+
+function unresolved(reference: string, candidates: { id: string }[], ctx: ClaudeContext) {
+	if (candidates.length === 0) return failure(`No task matches "${reference}". Use list_tasks to see what exists.`);
+	const lines = ctx.tasks.filter((t) => candidates.some((c) => c.id === t.id)).map((t) => summarizeTask(t, ctx));
+	return failure(`Several tasks match "${reference}". Ask the user which one, then retry with its id:\n${lines.join('\n')}`);
+}
+
+export function registerTools(server: McpServer) {
+	server.registerTool(
+		'get_me_started',
+		{
+			title: 'Get me started on a task',
+			description:
+				'Use when the user writes "/get-me-started <task>" or asks for help starting or continuing a task from their todo list. Returns the task, its subtasks, the user\'s own "first steps" note, deadline pressure, and guidance on how to help.',
+			inputSchema: { task: taskRef },
+			annotations: { readOnlyHint: true }
+		},
+		async ({ task }) => text(await buildGetStartedBrief(task))
+	);
+
+	server.registerTool(
+		'list_tasks',
+		{
+			title: 'List tasks',
+			description:
+				"Lists the user's todo list, most urgent first, with importance notes computed from their Google Calendar. Use for questions like \"what should I work on?\".",
+			inputSchema: {
+				category: z.string().optional().describe('Only this category (by name).'),
+				include_done: z.boolean().optional().describe('Also list finished tasks. Default false.'),
+				search: z.string().optional().describe('Only tasks containing this text.')
+			},
+			annotations: { readOnlyHint: true }
+		},
+		async ({ category, include_done, search }) => {
+			const ctx = await loadContext();
+			let tasks = ctx.tasks;
+			if (category) {
+				const found = findCategory(ctx.categories, category);
+				if (!found) return failure(`No category "${category}". Categories: ${ctx.categories.map((c) => c.name).join(', ') || 'none'}.`);
+				tasks = tasks.filter((t) => t.categoryId === found.id);
+			}
+			if (!include_done) tasks = tasks.filter((t) => !t.done);
+			if (search) {
+				const needle = search.toLowerCase();
+				tasks = tasks.filter((t) =>
+					[t.title, t.description, ...t.subtasks.map((s) => s.title)].some((s) => s.toLowerCase().includes(needle))
+				);
+			}
+			const lines = sortForClaude(tasks, ctx).map((t) => summarizeTask(t, ctx));
+			return text(
+				[
+					`Current time for the user: ${describeNow(ctx)}`,
+					`Calendar connected: ${ctx.importance.calendarConnected ? 'yes' : 'no (importance is based on deadlines only)'}`,
+					`Categories: ${ctx.categories.map((c) => c.name).join(', ') || 'none'}`,
+					'',
+					lines.length ? lines.join('\n') : 'No tasks.'
+				].join('\n')
+			);
+		}
+	);
+
+	server.registerTool(
+		'get_task',
+		{
+			title: 'Get task details',
+			description: 'Full details of one task: first-steps note, subtasks, deadline, importance.',
+			inputSchema: { task: taskRef },
+			annotations: { readOnlyHint: true }
+		},
+		async ({ task }) => {
+			const ctx = await loadContext();
+			const resolved = resolveTask(ctx, task);
+			return resolved.task ? text(describeTask(resolved.task, ctx)) : unresolved(task, resolved.candidates, ctx);
+		}
+	);
+
+	server.registerTool(
+		'create_task',
+		{
+			title: 'Create task',
+			description: "Adds a task to the user's todo list.",
+			inputSchema: {
+				title: z.string().min(1).max(300),
+				first_steps: z.string().max(5000).optional().describe('Short note on how to begin the task.'),
+				category: z.string().optional().describe('Existing category name.'),
+				due: dueField.optional(),
+				estimate_minutes: z.number().int().min(5).max(6000).optional(),
+				subtasks: z.array(z.string().min(1).max(300)).max(50).optional()
+			}
+		},
+		async ({ title, first_steps, category, due, estimate_minutes, subtasks }) => {
+			const ctx = await loadContext();
+			const found = category ? findCategory(ctx.categories, category) : undefined;
+			if (category && !found) return failure(`No category "${category}". Categories: ${ctx.categories.map((c) => c.name).join(', ') || 'none'}.`);
+			const parsedDue = due ? parseDue(due, ctx.tz) : null;
+			if (due && !parsedDue) return failure('Could not read `due`. Use "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm".');
+			const task = await createTask({
+				title,
+				description: first_steps ?? '',
+				categoryId: found?.id ?? null,
+				dueAt: parsedDue?.dueAt ?? null,
+				dueAllDay: parsedDue?.dueAllDay ?? true,
+				estimateMinutes: estimate_minutes ?? null,
+				subtasks: (subtasks ?? []).map((t) => ({ id: newId(), title: t, done: false }))
+			});
+			return text(`Created.\n${describeTask(task, await loadContext())}`);
+		}
+	);
+
+	server.registerTool(
+		'update_task',
+		{
+			title: 'Update task',
+			description: 'Changes fields of a task, or marks it done / not done. Only pass the fields to change.',
+			inputSchema: {
+				task: taskRef,
+				title: z.string().min(1).max(300).optional(),
+				first_steps: z.string().max(5000).optional(),
+				category: z.string().optional().describe('Existing category name. Empty string removes the category.'),
+				due: dueField.optional(),
+				estimate_minutes: z.number().int().min(5).max(6000).optional(),
+				done: z.boolean().optional()
+			}
+		},
+		async ({ task, title, first_steps, category, due, estimate_minutes, done }) => {
+			const ctx = await loadContext();
+			const resolved = resolveTask(ctx, task);
+			if (!resolved.task) return unresolved(task, resolved.candidates, ctx);
+
+			const patch: TaskPatch = {};
+			if (title !== undefined) patch.title = title;
+			if (first_steps !== undefined) patch.description = first_steps;
+			if (estimate_minutes !== undefined) patch.estimateMinutes = estimate_minutes;
+			if (done !== undefined) patch.done = done;
+			if (category !== undefined) {
+				const found = category ? findCategory(ctx.categories, category) : null;
+				if (category && !found) return failure(`No category "${category}". Categories: ${ctx.categories.map((c) => c.name).join(', ') || 'none'}.`);
+				patch.categoryId = found?.id ?? null;
+			}
+			if (due !== undefined) {
+				const parsedDue = due ? parseDue(due, ctx.tz) : null;
+				if (due && !parsedDue) return failure('Could not read `due`. Use "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm".');
+				patch.dueAt = parsedDue?.dueAt ?? null;
+				if (parsedDue) patch.dueAllDay = parsedDue.dueAllDay;
+			}
+			await updateTask(resolved.task.id, patch);
+			const fresh = await loadContext();
+			const updated = fresh.tasks.find((t) => t.id === resolved.task.id);
+			return text(`Updated.\n${updated ? describeTask(updated, fresh) : ''}`);
+		}
+	);
+
+	server.registerTool(
+		'add_subtasks',
+		{
+			title: 'Add subtasks',
+			description: 'Appends checkbox subtasks to a task. Ask the user before saving a breakdown they have not seen.',
+			inputSchema: {
+				task: taskRef,
+				subtasks: z.array(z.string().min(1).max(300)).min(1).max(30)
+			}
+		},
+		async ({ task, subtasks }) => {
+			const ctx = await loadContext();
+			const resolved = resolveTask(ctx, task);
+			if (!resolved.task) return unresolved(task, resolved.candidates, ctx);
+			const updated = await updateTask(resolved.task.id, {
+				subtasks: [...resolved.task.subtasks, ...subtasks.map((t) => ({ id: newId(), title: t, done: false }))]
+			});
+			return text(`Added ${subtasks.length} subtask(s).\n${updated ? describeTask(updated, ctx) : ''}`);
+		}
+	);
+
+	server.registerTool(
+		'set_subtask_done',
+		{
+			title: 'Check or uncheck a subtask',
+			description: 'Marks one subtask done or not done.',
+			inputSchema: {
+				task: taskRef,
+				subtask: z.string().min(1).describe('Subtask id, or a few words from its title.'),
+				done: z.boolean()
+			}
+		},
+		async ({ task, subtask, done }) => {
+			const ctx = await loadContext();
+			const resolved = resolveTask(ctx, task);
+			if (!resolved.task) return unresolved(task, resolved.candidates, ctx);
+			const needle = subtask.trim().toLowerCase();
+			const matches = resolved.task.subtasks.filter(
+				(s) => s.id === subtask.trim() || s.title.toLowerCase().includes(needle)
+			);
+			if (matches.length !== 1) {
+				return failure(
+					`${matches.length === 0 ? 'No subtask matches' : 'Several subtasks match'} "${subtask}".\n${describeTask(resolved.task, ctx)}`
+				);
+			}
+			const updated = await updateTask(resolved.task.id, {
+				subtasks: resolved.task.subtasks.map((s) => (s.id === matches[0].id ? { ...s, done } : s))
+			});
+			return text(`Done.\n${updated ? describeTask(updated, ctx) : ''}`);
+		}
+	);
+}
