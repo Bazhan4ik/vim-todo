@@ -1,6 +1,8 @@
 // All MongoDB access for tasks (collection `tasks`). Nothing else touches the collection.
+import type { z } from 'zod';
 import { collection } from '#lib/core/db.server.ts';
 import { DAY } from '#lib/core/time.ts';
+import { nestedSubtasks } from './outline';
 import { newId, taskCreateSchema, type Subtask, type Task, type TaskCreate, type TaskPatch } from './types';
 
 /** Deleted tasks stay restorable for this long, then MongoDB purges them. */
@@ -77,27 +79,28 @@ export async function getTask(id: string): Promise<Task | null> {
 /** New tasks go next to `input.position.anchorId`, or at the top of the list. */
 export async function createTask(input: TaskCreate): Promise<Task> {
 	const data = taskCreateSchema.parse(input);
-	const col = await tasks();
-	const order = await insertionOrder(data.position);
-	const now = new Date();
-	const doc: TaskDoc = {
+	const doc = newDoc(data, await insertionOrder(data.position), new Date());
+	await (await tasks()).insertOne(doc);
+	return toTask(doc);
+}
+
+function newDoc(valid: z.output<typeof taskCreateSchema>, order: number, now: Date): TaskDoc {
+	return {
 		_id: newId(),
-		title: data.title,
-		description: data.description,
-		categoryId: data.categoryId,
-		done: false,
-		doneAt: null,
-		dueAt: data.dueAt ? new Date(data.dueAt) : null,
-		dueAllDay: data.dueAllDay,
-		estimateMinutes: data.estimateMinutes,
-		subtasks: data.subtasks,
+		title: valid.title,
+		description: valid.description,
+		categoryId: valid.categoryId,
+		done: valid.done,
+		doneAt: valid.done ? now : null,
+		dueAt: valid.dueAt ? new Date(valid.dueAt) : null,
+		dueAllDay: valid.dueAllDay,
+		estimateMinutes: valid.estimateMinutes,
+		subtasks: valid.subtasks,
 		order,
 		createdAt: now,
 		updatedAt: now,
 		deletedAt: null
 	};
-	await col.insertOne(doc);
-	return toTask(doc);
 }
 
 /**
@@ -169,6 +172,74 @@ export async function reorderTasks(ids: string[]): Promise<void> {
 			updateOne: { filter: { _id: id }, update: { $set: { order: slots[index] } } }
 		}))
 	);
+}
+
+export type NestResult =
+	| { parent: Task; subtaskIds: string[] }
+	| 'not_found'
+	| 'too_many';
+
+/**
+ * Turns tasks `ids` into subtasks of `parentId`, in the given order. Subtasks only have
+ * a title and a done state, and the task documents are removed (not trashed: nothing
+ * was deleted, it moved). `subtaskIds` are the new subtasks' ids, one per moved task.
+ */
+export async function nestTasks(ids: string[], parentId: string): Promise<NestResult> {
+	const col = await tasks();
+	const parent = await col.findOne({ _id: parentId, deletedAt: null });
+	const docs = await col
+		.find({ _id: { $in: ids.filter((id) => id !== parentId) }, deletedAt: null })
+		.toArray();
+	const children = [...new Set(ids)].flatMap((id) => docs.filter((d) => d._id === id)).map(toTask);
+	if (!parent || children.length === 0) return 'not_found';
+
+	const subtaskIds = children.map(() => newId());
+	const subtasks = nestedSubtasks(toTask(parent), children, subtaskIds);
+	if (!subtasks) return 'too_many';
+	const now = new Date();
+	const updated = await col.findOneAndUpdate(
+		{ _id: parentId },
+		{ $set: { subtasks, updatedAt: now } },
+		{ returnDocument: 'after' }
+	);
+	await col.deleteMany({ _id: { $in: children.map((c) => c.id) } });
+	return { parent: toTask(updated!), subtaskIds };
+}
+
+/**
+ * Removes subtasks `subtaskIds` from `parentId` and inserts tasks right below it, in
+ * order. The tasks are `replacements` if given (Undo of a nest restores the original
+ * tasks this way); otherwise one per removed subtask, keeping its title and done state,
+ * in the parent's category.
+ */
+export async function unnestSubtasks(
+	parentId: string,
+	subtaskIds: string[],
+	replacements?: TaskCreate[]
+): Promise<{ parent: Task; created: Task[] } | null> {
+	const col = await tasks();
+	const parent = await col.findOne({ _id: parentId, deletedAt: null });
+	if (!parent) return null;
+	const wanted = new Set(subtaskIds);
+	const inputs =
+		replacements ??
+		parent.subtasks
+			.filter((s) => wanted.has(s.id))
+			.map((s) => ({ title: s.title, done: s.done, categoryId: parent.categoryId }));
+	if (inputs.length === 0) return null;
+
+	const now = new Date();
+	await col.updateMany({ order: { $gt: parent.order } }, { $inc: { order: inputs.length } });
+	const docs = inputs.map((input, i) =>
+		newDoc(taskCreateSchema.parse(input), parent.order + 1 + i, now)
+	);
+	await col.insertMany(docs);
+	const updated = await col.findOneAndUpdate(
+		{ _id: parentId },
+		{ $set: { subtasks: parent.subtasks.filter((s) => !wanted.has(s.id)), updatedAt: now } },
+		{ returnDocument: 'after' }
+	);
+	return { parent: toTask(updated!), created: docs.map(toTask) };
 }
 
 /** Detaches every task from a category that is being removed. */

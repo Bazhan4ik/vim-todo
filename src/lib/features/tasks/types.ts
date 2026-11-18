@@ -28,6 +28,8 @@ export interface Task {
 	deletedAt: string | null;
 }
 
+export const MAX_SUBTASKS = 100;
+
 const fields = {
 	title: z.string().trim().min(1, 'Title is required.').max(300),
 	description: z.string().max(5000),
@@ -43,7 +45,7 @@ const fields = {
 				done: z.boolean()
 			})
 		)
-		.max(100)
+		.max(MAX_SUBTASKS)
 };
 
 export const taskCreateSchema = z.object({
@@ -54,6 +56,7 @@ export const taskCreateSchema = z.object({
 	dueAllDay: fields.dueAllDay.default(true),
 	estimateMinutes: fields.estimateMinutes.default(null),
 	subtasks: fields.subtasks.default([]),
+	done: z.boolean().default(false),
 	/** Where to insert the task; omitted = top of the list. */
 	position: z
 		.object({ anchorId: z.string().max(64), side: z.enum(['above', 'below']) })
@@ -63,6 +66,22 @@ export const taskCreateSchema = z.object({
 export const taskPatchSchema = z.object({ ...fields, done: z.boolean() }).partial();
 
 export const reorderSchema = z.object({ ids: z.array(z.string().max(64)).max(5000) });
+
+/** Turn tasks `ids` (in this order) into subtasks of `parentId`. */
+export const nestSchema = z.object({
+	ids: z.array(z.string().max(64)).min(1).max(MAX_SUBTASKS),
+	parentId: z.string().max(64)
+});
+
+/**
+ * Replace subtasks of `parentId` with tasks placed right below it: by default one per
+ * subtask (title and done state), or exactly `tasks` when given (Undo of a nest).
+ */
+export const unnestSchema = z.object({
+	parentId: z.string().max(64),
+	subtaskIds: z.array(z.string().max(64)).max(MAX_SUBTASKS),
+	tasks: z.array(taskCreateSchema.omit({ position: true })).min(1).max(MAX_SUBTASKS).optional()
+});
 
 export type TaskCreate = z.input<typeof taskCreateSchema>;
 export type TaskPatch = z.output<typeof taskPatchSchema>;

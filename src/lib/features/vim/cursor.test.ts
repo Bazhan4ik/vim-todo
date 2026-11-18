@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { move, place, resolve, START } from './cursor';
+import { move, place, resolve, span, START } from './cursor';
 
 const ids = ['a', 'b', 'c'];
 
@@ -54,5 +54,20 @@ describe('place', () => {
 
 	it('ignores unknown ids', () => {
 		expect(place(ids, 'z')).toEqual(START);
+	});
+});
+
+describe('span', () => {
+	const ids = ['a', 'b', 'c', 'd'];
+
+	it('covers both ends, in list order', () => {
+		expect(span(ids, 'b', 'd')).toEqual(['b', 'c', 'd']);
+		expect(span(ids, 'd', 'b')).toEqual(['b', 'c', 'd']);
+		expect(span(ids, 'c', 'c')).toEqual(['c']);
+	});
+
+	it('is empty when an end is missing', () => {
+		expect(span(ids, 'a', 'z')).toEqual([]);
+		expect(span(ids, null, 'a')).toEqual([]);
 	});
 });

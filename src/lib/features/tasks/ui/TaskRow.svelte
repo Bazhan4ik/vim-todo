@@ -3,8 +3,9 @@
 	import { dragHandle } from 'svelte-dnd-action';
 	import { formatWhen } from '#lib/core/time.ts';
 	import type { TasksStore } from '../tasks.store.svelte';
+	import { showsSubtasks } from '../outline';
 	import type { Task } from '../types';
-	import TaskEditor from './TaskEditor.svelte';
+	import RenameInput from './RenameInput.svelte';
 
 	let {
 		task,
@@ -12,25 +13,25 @@
 		categories,
 		now,
 		tz,
-		expanded,
-		ontoggle,
-		renaming = false,
+		cursorId = null,
+		selectedIds,
+		renamingId = null,
 		onrenamed,
-		note,
-		actions
+		note
 	}: {
 		task: Task;
 		store: TasksStore;
 		categories: { id: string; name: string }[];
 		now: number | null;
 		tz: string;
-		expanded: boolean;
-		ontoggle: () => void;
-		/** Show the title as a focused input with its text selected. */
-		renaming?: boolean;
+		/** The focused line; highlights a subtask when it is one of this task's. */
+		cursorId?: string | null;
+		/** Selected lines; highlights this task's subtasks that are among them. */
+		selectedIds?: ReadonlySet<string>;
+		/** The line (this task or one of its subtasks) whose title is being edited. */
+		renamingId?: string | null;
 		onrenamed?: () => void;
 		note?: Snippet<[Task]>;
-		actions?: Snippet<[Task]>;
 	} = $props();
 
 	const categoryName = $derived(categories.find((c) => c.id === task.categoryId)?.name ?? null);
@@ -47,30 +48,18 @@
 		});
 	}
 
-	// Inline title editing: Enter or leaving the field saves, Escape cancels.
-	let renameDone = false;
-
-	function startRename(input: HTMLInputElement) {
-		renameDone = false;
-		input.focus();
-		input.select();
+	function renameSubtask(id: string, title: string) {
+		store.update(task.id, {
+			subtasks: task.subtasks.map((s) => (s.id === id ? { ...s, title } : s))
+		});
 	}
 
-	function finishRename(input: HTMLInputElement, save: boolean) {
-		if (renameDone) return;
-		renameDone = true;
-		const value = input.value.trim();
-		if (save && value && value !== task.title) store.update(task.id, { title: value });
-		onrenamed?.();
-	}
-
-	function renameKeydown(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
-		if (event.key === 'Enter') finishRename(event.currentTarget, true);
-		else if (event.key === 'Escape') finishRename(event.currentTarget, false);
+	function scrollIntoView(node: HTMLElement) {
+		node.scrollIntoView({ block: 'nearest' });
 	}
 </script>
 
-<div class="row" class:done={task.done}>
+<div class="row" class:done={task.done} data-line={task.id}>
 	<span class="handle" use:dragHandle aria-label="Drag to reorder {task.title}">
 		<svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true">
 			<circle cx="2" cy="3" r="1.3" /><circle cx="8" cy="3" r="1.3" />
@@ -89,23 +78,20 @@
 
 	<div class="body">
 		<div class="head">
-			{#if renaming}
-				<input
-					class="title rename"
-					value={task.title}
-					maxlength="300"
-					aria-label="Title"
-					onkeydown={renameKeydown}
-					onblur={(e) => finishRename(e.currentTarget, true)}
-					{@attach startRename}
-				/>
-			{:else}
-				<button type="button" class="title" aria-expanded={expanded} onclick={ontoggle}>
+			<span class="title">
+				{#if renamingId === task.id}
+					<RenameInput
+						value={task.title}
+						label="Title"
+						onsave={(title) => store.update(task.id, { title })}
+						ondone={onrenamed}
+					/>
+				{:else}
 					{task.title}
-				</button>
-			{/if}
+				{/if}
+			</span>
 			<span class="meta">
-				{#if task.subtasks.length && (task.done || expanded)}
+				{#if task.subtasks.length && !showsSubtasks(task)}
 					<span>{subtasksDone}/{task.subtasks.length}</span>
 				{/if}
 				{#if categoryName}<span class="tag">{categoryName}</span>{/if}
@@ -113,20 +99,21 @@
 			</span>
 		</div>
 
-		{#if !task.done || expanded}
+		{#if showsSubtasks(task)}
 			{@render note?.(task)}
-		{/if}
-
-		{#if expanded}
-			<TaskEditor {task} {store} {categories} {actions} onclose={ontoggle} />
-		{:else if !task.done}
 			{#if task.description}
 				<p class="description">{task.description}</p>
 			{/if}
 			{#if task.subtasks.length}
 				<ul class="subtasks">
 					{#each task.subtasks as sub (sub.id)}
-						<li class:checked={sub.done}>
+						<li
+							class:checked={sub.done}
+							class:cursor={cursorId === sub.id}
+							class:selected={selectedIds?.has(sub.id)}
+							data-line={sub.id}
+							{@attach cursorId === sub.id && scrollIntoView}
+						>
 							<label>
 								<input
 									type="checkbox"
@@ -134,7 +121,18 @@
 									checked={sub.done}
 									onchange={(e) => toggleSubtask(sub.id, e.currentTarget.checked)}
 								/>
-								<span>{sub.title}</span>
+								<span class="sub-title">
+									{#if renamingId === sub.id}
+										<RenameInput
+											value={sub.title}
+											label="Subtask title"
+											onsave={(title) => renameSubtask(sub.id, title)}
+											ondone={onrenamed}
+										/>
+									{:else}
+										{sub.title}
+									{/if}
+								</span>
 							</label>
 						</li>
 					{/each}
@@ -187,14 +185,6 @@
 		line-height: 1.5;
 		overflow-wrap: anywhere;
 	}
-	.rename {
-		margin: -1px -5px;
-		padding: 0 4px;
-		background: var(--surface);
-		border: 1px solid var(--border-strong);
-		border-radius: 4px;
-		outline: none;
-	}
 	.meta {
 		flex: none;
 		display: flex;
@@ -231,6 +221,21 @@
 		padding: 0;
 		display: grid;
 		gap: 4px;
+	}
+	.subtasks li {
+		margin-inline: -6px;
+		padding-inline: 6px;
+		border-radius: 4px;
+	}
+	.subtasks li.cursor {
+		background: var(--cursor-row);
+	}
+	.subtasks li.selected {
+		background: var(--selected-row);
+	}
+	.sub-title {
+		flex: 1;
+		min-width: 0;
 	}
 	.subtasks label {
 		display: flex;

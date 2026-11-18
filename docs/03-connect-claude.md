@@ -46,8 +46,8 @@ Other things that work in plain language:
 - "Break my resume task into subtasks and save them"
 - "I finished finding sources, tick it off"
 
-In the web app, every expanded task has a **Get me started in Claude** button that opens a
-new chat with the command already typed.
+The web app currently has no **Get me started in Claude** button (it lived in the task
+editor, which is hidden for now); type `/get-me-started <task>` in Claude instead.
 
 `/get-me-started` is ordinary text that the connector tells Claude how to interpret, so it
 works wherever the connector is enabled, including the mobile app. The connector also

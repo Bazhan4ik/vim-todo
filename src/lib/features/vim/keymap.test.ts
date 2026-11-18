@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { keyName, match } from './keymap';
+
+describe('match', () => {
+	it('runs single keys at once', () => {
+		expect(match([], 'j')).toEqual({ command: 'down', pending: [] });
+	});
+
+	it('waits for the rest of a sequence', () => {
+		const first = match([], '>');
+		expect(first).toEqual({ command: null, pending: ['>'] });
+		expect(match(first.pending, '>')).toEqual({ command: 'indent', pending: [] });
+	});
+
+	it('ignores unbound keys', () => {
+		expect(match([], 'z')).toEqual({ command: null, pending: [] });
+	});
+
+	it('drops a broken sequence and tries the key on its own', () => {
+		expect(match(['>'], 'j')).toEqual({ command: 'down', pending: [] });
+		expect(match(['>'], '<')).toEqual({ command: null, pending: ['<'] });
+		expect(match(['>'], 'z')).toEqual({ command: null, pending: [] });
+	});
+
+	it('treats named keys as one key', () => {
+		expect(match([], keyName('Escape'))).toEqual({ command: 'cancel', pending: [] });
+		expect(match(['<'], keyName('Escape'))).toEqual({ command: 'cancel', pending: [] });
+		// "E" is not the start of "<Escape>".
+		expect(match([], 'E')).toEqual({ command: null, pending: [] });
+	});
+});
+
+describe('keyName', () => {
+	it('keeps characters and wraps named keys', () => {
+		expect(keyName('j')).toBe('j');
+		expect(keyName('<')).toBe('<');
+		expect(keyName('Escape')).toBe('<Escape>');
+	});
+});

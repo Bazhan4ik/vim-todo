@@ -2,6 +2,7 @@
 // then the server is called; on failure the list is reloaded and the error shown.
 import { api } from '#lib/core/api.ts';
 import { notify, notifyError } from '#lib/core/notify.svelte.ts';
+import { droppedFields } from './outline';
 import type { Task, TaskCreate, TaskPatch } from './types';
 
 export class TasksStore {
@@ -52,6 +53,81 @@ export class TasksStore {
 		} catch (err) {
 			notifyError(err);
 			await this.reload().catch(() => {});
+		}
+	}
+
+	/**
+	 * Turns tasks `ids` (in this order) into subtasks of `parentId`. The tasks are
+	 * removed on the server; Undo re-creates them from the copies held here. Returns the
+	 * first new subtask's id.
+	 */
+	async nest(ids: string[], parentId: string): Promise<string | null> {
+		const parent = this.get(parentId);
+		const children = ids.flatMap((id) => this.get(id) ?? []);
+		if (!parent || children.length === 0) return null;
+		try {
+			const result = await api.post<{ parent: Task; subtaskIds: string[] }>('/api/tasks/nest', {
+				ids: children.map((t) => t.id),
+				parentId
+			});
+			const moved = new Set(children.map((t) => t.id));
+			this.tasks = this.tasks
+				.filter((t) => !moved.has(t.id))
+				.map((t) => (t.id === parentId ? result.parent : t));
+			this.#notifyNested(children, parent, result.subtaskIds);
+			return result.subtaskIds[0] ?? null;
+		} catch (err) {
+			notifyError(err);
+			await this.reload().catch(() => {});
+			return null;
+		}
+	}
+
+	#notifyNested(children: Task[], parent: Task, subtaskIds: string[]) {
+		const what = children.length === 1 ? `“${truncate(children[0].title)}”` : `${children.length} tasks`;
+		const lost = droppedFields(children);
+		const whose = children.length === 1 ? 'its' : 'their';
+		// Undo: take the subtasks they became (and their own subtasks, which followed
+		// them) out of the parent, and put the original tasks back below it, with every
+		// field. They come back with new ids.
+		const added = [...subtaskIds, ...children.flatMap((t) => t.subtasks.map((s) => s.id))];
+		const originals: TaskCreate[] = children.map((t) => ({
+			title: t.title,
+			description: t.description,
+			categoryId: t.categoryId,
+			dueAt: t.dueAt,
+			dueAllDay: t.dueAllDay,
+			estimateMinutes: t.estimateMinutes,
+			subtasks: t.subtasks,
+			done: t.done
+		}));
+		const undo = () => this.unnest(parent.id, added, originals);
+		notify(
+			`Moved ${what} into “${truncate(parent.title)}”.` + (lost ? ` Dropped ${whose} ${lost}.` : ''),
+			{ action: { label: 'Undo', run: undo } }
+		);
+	}
+
+	/**
+	 * Turns subtasks of `parentId` back into tasks, right below it, in its category
+	 * (or replaces them with `tasks`, see `unnestSchema`). Returns the first new task's id.
+	 */
+	async unnest(parentId: string, subtaskIds: string[], tasks?: TaskCreate[]): Promise<string | null> {
+		try {
+			const { parent, created } = await api.post<{ parent: Task; created: Task[] }>(
+				'/api/tasks/unnest',
+				{ parentId, subtaskIds, tasks }
+			);
+			// Mirror the server: everything below the parent moves down to make room.
+			const shifted = this.tasks.map((t) =>
+				t.id === parentId ? parent : t.order > parent.order ? { ...t, order: t.order + created.length } : t
+			);
+			this.tasks = [...shifted, ...created].sort((a, b) => a.order - b.order);
+			return created[0]?.id ?? null;
+		} catch (err) {
+			notifyError(err);
+			await this.reload().catch(() => {});
+			return null;
 		}
 	}
 

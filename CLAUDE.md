@@ -22,12 +22,12 @@ open its folder; to remove one, delete the folder and the few lines that referen
 
 | Feature | Folder | What is in it |
 | --- | --- | --- |
-| Tasks, subtasks, ordering, trash | `features/tasks/` | `types.ts` (shapes + zod validation), `tasks.repo.server.ts` (all DB access), `tasks.store.svelte.ts` (browser state, optimistic updates), `search.ts` (fuzzy lookup), `due.ts`, `ui/` |
+| Tasks, subtasks, ordering, trash | `features/tasks/` | `types.ts` (shapes + zod validation), `tasks.repo.server.ts` (all DB access), `tasks.store.svelte.ts` (browser state, optimistic updates), `search.ts` (fuzzy lookup), `due.ts`, `outline.ts` (tasks + subtasks as navigable lines, nesting rules), `ui/` |
 | Categories + filter | `features/categories/` | repo, store, `ui/CategoryFilter.svelte`, `ui/CategoryManager.svelte` |
 | Importance notes | `features/importance/` | `engine.ts` (pure algorithm), `config.ts` (waking hours, thresholds), `importance.server.ts` (feeds tasks + calendar into the engine), store, `ui/ImportanceNote.svelte` |
 | Google Calendar | `features/calendar/` | `google.server.ts` (raw OAuth + API calls), `calendar.server.ts` (token storage, cache, `getBusyEvents`), `ui/CalendarSettings.svelte` |
 | Claude connector (MCP) | `features/claude/` | `mcp.server.ts` (endpoint), `tools.server.ts`, `prompts.server.ts`, `brief.server.ts` (the "get me started" instructions), `context.server.ts` (shared lookups/formatting), `link.ts`, `ui/` |
-| Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (key → command; add shortcuts here), `cursor.ts` (pure cursor movement), `vim.store.svelte.ts` (cursor + renaming state), `ui/VimKeys.svelte` (window key listener) |
+| Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (keys and sequences like `>>` → command; add shortcuts here), `cursor.ts` (pure cursor movement and ranges), `vim.store.svelte.ts` (cursor, select mode, renaming, draft), `ui/VimKeys.svelte` (window key listener), `ui/VimStatus.svelte` (select-mode badge) |
 | Trusted devices + write limits | `features/devices/` | `policy.ts` (the limits), `trust.server.ts` (cookie), `guard.server.ts` (`guard(event, action, count)`), `ui/` |
 
 Shared infrastructure is in `src/lib/core/`: `db.server.ts` (the one Mongo connection,
@@ -40,10 +40,13 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 
 ### Wiring (the only places features meet)
 
-- `src/routes/+page.svelte`: creates the stores and passes importance notes and the Claude
-  button into the task list as snippets (`note`, `actions`), and the vim cursor as props
+- `src/routes/+page.svelte`: creates the stores and passes importance notes into the task
+  list as a snippet (`note`), and the vim cursor as props
   (`cursorId`, `renamingId`, `onpick`, `onrenamed`, `draft`, `draftDefaults`,
-  `ondraftdone`). There is no add box: new tasks are created from the draft row that `o` /
+  `ondraftdone`). `VimStore` gets the line ids from `taskLines()` and an `actions` map
+  (`indent` → `TasksStore.nest`, `outdent` → `unnest`). Actions receive the lines they
+  apply to (the selection in select mode, else the cursor line); a new task-changing
+  shortcut is a new action there. There is no add box: new tasks are created from the draft row that `o` /
   `O` opens. The tasks UI does not import other features.
 - `src/routes/settings/+page.svelte` + `+page.server.ts`: one section per feature.
 - `src/lib/features/claude/context.server.ts`: reads tasks, categories and importance.
@@ -54,7 +57,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 
 | Route | Purpose |
 | --- | --- |
-| `GET/POST /api/tasks`, `PATCH/DELETE /api/tasks/[id]`, `POST /api/tasks/[id]/restore`, `POST /api/tasks/reorder` | tasks |
+| `GET/POST /api/tasks`, `PATCH/DELETE /api/tasks/[id]`, `POST /api/tasks/[id]/restore`, `POST /api/tasks/reorder`, `POST /api/tasks/nest`, `POST /api/tasks/unnest` | tasks (nest = tasks become subtasks of another; unnest = the reverse) |
 | `GET/POST /api/categories`, `PATCH/DELETE /api/categories/[id]` | categories |
 | `GET /api/importance?tz=` | importance report for all open tasks |
 | `GET /api/calendar/connect`, `GET /api/calendar/callback`, `POST /api/calendar/disconnect` | Google OAuth |

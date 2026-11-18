@@ -1,16 +1,25 @@
 <script lang="ts">
 	// Listens for shortcut keys on the whole page. Renders nothing.
-	import { commandFor } from '../keymap';
+	import { isShortcutEvent, keyName, match, SEQUENCE_TIMEOUT_MS } from '../keymap';
 	import type { VimStore } from '../vim.store.svelte';
 
 	let { vim }: { vim: VimStore } = $props();
 
+	// Keys typed so far of an unfinished sequence like `>>`.
+	let pending: string[] = [];
+	let lastKeyAt = 0;
+
 	function onkeydown(event: KeyboardEvent) {
-		const command = commandFor(event);
-		if (!command) return;
+		if (!isShortcutEvent(event)) return;
+		if (event.timeStamp - lastKeyAt > SEQUENCE_TIMEOUT_MS) pending = [];
+		lastKeyAt = event.timeStamp;
+
+		const result = match(pending, keyName(event.key));
+		pending = result.pending;
+		if (!result.command && result.pending.length === 0) return;
 		// Stops the key from also being typed, e.g. the "i" into the title it just opened.
 		event.preventDefault();
-		vim.run(command);
+		if (result.command) vim.run(result.command);
 	}
 </script>
 

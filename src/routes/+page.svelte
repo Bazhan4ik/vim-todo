@@ -1,20 +1,21 @@
 <script lang="ts">
 	// The main list. This file is the composition point: it creates the stores and
-	// wires features together (importance notes and the Claude button are passed into
-	// the task list as snippets; the vim cursor through cursorId/renamingId). Feature logic lives in src/lib/features/*.
+	// wires features together (importance notes are passed into the task list as a
+	// snippet; the vim cursor through cursorId/renamingId). Feature logic lives in src/lib/features/*.
 	import { onMount } from 'svelte';
 	import { Clock } from '#lib/core/clock.svelte.ts';
 	import { MINUTE } from '#lib/core/time.ts';
 	import { CategoriesStore } from '#lib/features/categories/categories.store.svelte.ts';
 	import CategoryFilter from '#lib/features/categories/ui/CategoryFilter.svelte';
-	import GetStartedButton from '#lib/features/claude/ui/GetStartedButton.svelte';
 	import DeviceBanner from '#lib/features/devices/ui/DeviceBanner.svelte';
 	import { ImportanceStore } from '#lib/features/importance/importance.store.svelte.ts';
 	import ImportanceNote from '#lib/features/importance/ui/ImportanceNote.svelte';
+	import { indentPlan, outdentPlan, taskLines } from '#lib/features/tasks/outline.ts';
 	import { TasksStore } from '#lib/features/tasks/tasks.store.svelte.ts';
 	import TaskList from '#lib/features/tasks/ui/TaskList.svelte';
 	import { VimStore } from '#lib/features/vim/vim.store.svelte.ts';
 	import VimKeys from '#lib/features/vim/ui/VimKeys.svelte';
+	import VimStatus from '#lib/features/vim/ui/VimStatus.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -35,7 +36,27 @@
 			(t) => (categoryId === null || t.categoryId === categoryId) && !(hideDone && t.done)
 		)
 	);
-	const vim = new VimStore(() => visible.map((t) => t.id));
+	const lines = $derived(taskLines(visible));
+	const vim = new VimStore({
+		lines: () => lines.map((l) => l.id),
+		actions: {
+			// >>: the tasks go into the task above the topmost one.
+			indent: (ids) => {
+				const plan = indentPlan(visible, ids);
+				return plan ? tasks.nest(plan.ids, plan.parentId) : undefined;
+			},
+			// <<: the subtasks become tasks again, below their parents.
+			outdent: async (ids) => {
+				let first: string | null = null;
+				for (const { parentId, subtaskIds } of outdentPlan(lines, ids)) {
+					const created = await tasks.unnest(parentId, subtaskIds);
+					first ??= created;
+				}
+				return first;
+			}
+		}
+	});
+	const selectedIds = $derived(new Set(vim.selectedIds));
 	const open = $derived(tasks.tasks.filter((t) => !t.done));
 	const openCounts = $derived.by(() => {
 		const counts: Record<string, number> = {};
@@ -86,6 +107,7 @@
 
 <DeviceBanner device={data.device} />
 <VimKeys {vim} />
+<VimStatus {vim} />
 
 <div class="toolbar">
 	<CategoryFilter
@@ -111,6 +133,7 @@
 	now={clock.now}
 	tz={clock.tz}
 	cursorId={vim.cursorId}
+	{selectedIds}
 	renamingId={vim.renamingId}
 	onpick={(id) => vim.pick(id)}
 	onrenamed={() => vim.stopRenaming()}
@@ -123,9 +146,6 @@
 	{/snippet}
 	{#snippet note(task)}
 		<ImportanceNote importance={importance.for(task.id)} />
-	{/snippet}
-	{#snippet actions(task)}
-		<GetStartedButton title={task.title} />
 	{/snippet}
 </TaskList>
 

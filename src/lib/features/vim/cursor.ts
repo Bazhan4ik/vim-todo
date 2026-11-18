@@ -36,3 +36,11 @@ export function place(ids: readonly string[], id: string): Cursor {
 function clamp(index: number, length: number) {
 	return Math.max(0, Math.min(index, length - 1));
 }
+
+/** The ids from `a` to `b` inclusive, in list order whichever comes first. */
+export function span(ids: readonly string[], a: string | null, b: string | null): string[] {
+	const from = a === null ? -1 : ids.indexOf(a);
+	const to = b === null ? -1 : ids.indexOf(b);
+	if (from === -1 || to === -1) return [];
+	return ids.slice(Math.min(from, to), Math.max(from, to) + 1);
+}

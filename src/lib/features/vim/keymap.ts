@@ -1,26 +1,92 @@
-// Which key runs which command. To add a shortcut: add the command name to `Command`,
-// a key here, and a case in `VimStore.run`.
+// Which keys run which command.
+//
+// To add a shortcut that changes tasks (delete, mark done, ...): add its name to
+// `ActionCommand` and its keys to `KEYMAP`, then give the page's VimStore an action of
+// that name. Actions get the lines they apply to (the selection in select mode, else
+// the cursor's line), so they work in both modes with no extra code.
+// Cursor and mode commands are handled in `VimStore.run`.
 
-export type Command = 'down' | 'up' | 'edit' | 'open-below' | 'open-above';
+/** Commands that change tasks; implemented by the page, see `VimOptions.actions`. */
+export type ActionCommand = 'indent' | 'outdent';
 
-/** Keys are `KeyboardEvent.key`, so "O" means Shift+o. */
+export type Command =
+	| ActionCommand
+	| 'down'
+	| 'up'
+	| 'edit'
+	| 'open-below'
+	| 'open-above'
+	| 'select'
+	| 'cancel';
+
+/**
+ * Keys in vim notation: a character is itself (case matters, so "O" is Shift+o and ">"
+ * is Shift+.), a named key is written `<Name>` using its `KeyboardEvent.key`. Several
+ * keys in a row make a sequence, like ">>".
+ */
 export const KEYMAP: Record<string, Command> = {
 	j: 'down',
 	k: 'up',
 	i: 'edit',
 	o: 'open-below',
-	O: 'open-above'
+	O: 'open-above',
+	v: 'select',
+	'<Escape>': 'cancel',
+	'>>': 'indent',
+	'<<': 'outdent'
 };
 
+/** How long to wait for the rest of a sequence like `>>` (vim's 'timeoutlen'). */
+export const SEQUENCE_TIMEOUT_MS = 1000;
+
+const BINDINGS = Object.entries(KEYMAP).map(([keys, command]) => ({ keys: tokens(keys), command }));
+
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
+
 /**
- * The command for a keydown, or null if the key isn't bound or the event belongs to
- * something else (typing in a field, a browser/OS shortcut, an IME composition).
+ * Whether a keydown is one we should look at: not typing in a field, not a browser/OS
+ * shortcut, not an IME composition, and not a modifier pressed on its own (Shift on its
+ * way to ">" must not break a `>>` sequence).
  */
-export function commandFor(event: KeyboardEvent): Command | null {
-	if (event.defaultPrevented || event.isComposing) return null;
-	if (event.ctrlKey || event.metaKey || event.altKey) return null;
-	if (isTypingTarget(event.target)) return null;
-	return KEYMAP[event.key] ?? null;
+export function isShortcutEvent(event: KeyboardEvent): boolean {
+	if (event.defaultPrevented || event.isComposing) return false;
+	if (event.ctrlKey || event.metaKey || event.altKey) return false;
+	if (MODIFIER_KEYS.has(event.key)) return false;
+	return !isTypingTarget(event.target);
+}
+
+/** A `KeyboardEvent.key` in the notation used by `KEYMAP`. */
+export function keyName(key: string): string {
+	return [...key].length === 1 ? key : `<${key}>`;
+}
+
+/**
+ * Feeds one key (see `keyName`) after the keys already `pending`. Returns the command
+ * if a sequence is complete, and what is still pending (non-empty while a sequence
+ * could still finish). Pure.
+ */
+export function match(
+	pending: readonly string[],
+	key: string
+): { command: Command | null; pending: string[] } {
+	const sequence = [...pending, key];
+	const exact = BINDINGS.find((b) => sameKeys(b.keys, sequence));
+	if (exact) return { command: exact.command, pending: [] };
+	const prefix = BINDINGS.some(
+		(b) => b.keys.length > sequence.length && sameKeys(b.keys.slice(0, sequence.length), sequence)
+	);
+	if (prefix) return { command: null, pending: sequence };
+	// Not a sequence we know: drop what was pending and try the key on its own.
+	return pending.length ? match([], key) : { command: null, pending: [] };
+}
+
+/** Splits "<Escape>>" into ["<Escape>", ">"]; a lone "<" stays a character. */
+function tokens(keys: string): string[] {
+	return keys.match(/<[A-Za-z][^<>]*>|./gu) ?? [];
+}
+
+function sameKeys(a: readonly string[], b: readonly string[]) {
+	return a.length === b.length && a.every((key, i) => key === b[i]);
 }
 
 function isTypingTarget(target: EventTarget | null) {
