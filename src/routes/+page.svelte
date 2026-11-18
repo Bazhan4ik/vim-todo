@@ -12,7 +12,6 @@
 	import { ImportanceStore } from '#lib/features/importance/importance.store.svelte.ts';
 	import ImportanceNote from '#lib/features/importance/ui/ImportanceNote.svelte';
 	import { TasksStore } from '#lib/features/tasks/tasks.store.svelte.ts';
-	import QuickAdd from '#lib/features/tasks/ui/QuickAdd.svelte';
 	import TaskList from '#lib/features/tasks/ui/TaskList.svelte';
 	import { VimStore } from '#lib/features/vim/vim.store.svelte.ts';
 	import VimKeys from '#lib/features/vim/ui/VimKeys.svelte';
@@ -88,8 +87,6 @@
 <DeviceBanner device={data.device} />
 <VimKeys {vim} />
 
-<QuickAdd store={tasks} categories={categories.categories} defaultCategoryId={categoryId} />
-
 <div class="toolbar">
 	<CategoryFilter
 		categories={categories.categories}
@@ -117,7 +114,13 @@
 	renamingId={vim.renamingId}
 	onpick={(id) => vim.pick(id)}
 	onrenamed={() => vim.stopRenaming()}
+	draft={vim.draft}
+	draftDefaults={{ categoryId }}
+	ondraftdone={(task) => vim.stopDraft(task?.id ?? null)}
 >
+	{#snippet empty()}
+		<p class="empty">Nothing here yet. Press <kbd>o</kbd> to add a task.</p>
+	{/snippet}
 	{#snippet note(task)}
 		<ImportanceNote importance={importance.for(task.id)} />
 	{/snippet}
@@ -133,7 +136,20 @@
 		justify-content: space-between;
 		flex-wrap: wrap;
 		gap: 10px;
-		margin: 18px 0 12px;
+		margin: 0 0 12px;
+	}
+	.empty {
+		padding: 40px 0;
+		text-align: center;
+		color: var(--text-3);
+	}
+	kbd {
+		padding: 0 5px;
+		border: 1px solid var(--border-strong);
+		border-radius: 4px;
+		font: inherit;
+		font-size: 12px;
+		color: var(--text-2);
 	}
 	.hide-done {
 		display: flex;

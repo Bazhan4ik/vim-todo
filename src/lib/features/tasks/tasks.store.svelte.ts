@@ -22,7 +22,11 @@ export class TasksStore {
 	async create(input: TaskCreate): Promise<Task | null> {
 		try {
 			const task = await api.post<Task>('/api/tasks', input);
-			this.tasks = [task, ...this.tasks];
+			// Mirror the server: an insert next to an anchor shifts the tasks after it down.
+			const others = input.position
+				? this.tasks.map((t) => (t.order >= task.order ? { ...t, order: t.order + 1 } : t))
+				: this.tasks;
+			this.tasks = [task, ...others].sort((a, b) => a.order - b.order);
 			return task;
 		} catch (err) {
 			notifyError(err);

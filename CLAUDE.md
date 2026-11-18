@@ -42,8 +42,9 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 
 - `src/routes/+page.svelte`: creates the stores and passes importance notes and the Claude
   button into the task list as snippets (`note`, `actions`), and the vim cursor as props
-  (`cursorId`, `renamingId`, `onpick`, `onrenamed`). The tasks UI does not import other
-  features.
+  (`cursorId`, `renamingId`, `onpick`, `onrenamed`, `draft`, `draftDefaults`,
+  `ondraftdone`). There is no add box: new tasks are created from the draft row that `o` /
+  `O` opens. The tasks UI does not import other features.
 - `src/routes/settings/+page.svelte` + `+page.server.ts`: one section per feature.
 - `src/lib/features/claude/context.server.ts`: reads tasks, categories and importance.
 - `src/lib/features/importance/importance.server.ts`: reads calendar busy times.

@@ -1,12 +1,15 @@
 // Which key runs which command. To add a shortcut: add the command name to `Command`,
 // a key here, and a case in `VimStore.run`.
 
-export type Command = 'down' | 'up' | 'edit';
+export type Command = 'down' | 'up' | 'edit' | 'open-below' | 'open-above';
 
+/** Keys are `KeyboardEvent.key`, so "O" means Shift+o. */
 export const KEYMAP: Record<string, Command> = {
 	j: 'down',
 	k: 'up',
-	i: 'edit'
+	i: 'edit',
+	o: 'open-below',
+	O: 'open-above'
 };
 
 /**

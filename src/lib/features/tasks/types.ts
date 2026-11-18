@@ -53,7 +53,11 @@ export const taskCreateSchema = z.object({
 	dueAt: fields.dueAt.default(null),
 	dueAllDay: fields.dueAllDay.default(true),
 	estimateMinutes: fields.estimateMinutes.default(null),
-	subtasks: fields.subtasks.default([])
+	subtasks: fields.subtasks.default([]),
+	/** Where to insert the task; omitted = top of the list. */
+	position: z
+		.object({ anchorId: z.string().max(64), side: z.enum(['above', 'below']) })
+		.optional()
 });
 
 export const taskPatchSchema = z.object({ ...fields, done: z.boolean() }).partial();
@@ -62,6 +66,7 @@ export const reorderSchema = z.object({ ids: z.array(z.string().max(64)).max(500
 
 export type TaskCreate = z.input<typeof taskCreateSchema>;
 export type TaskPatch = z.output<typeof taskPatchSchema>;
+export type TaskPosition = NonNullable<TaskCreate['position']>;
 
 export function newId(): string {
 	return crypto.randomUUID();

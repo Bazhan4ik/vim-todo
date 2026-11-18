@@ -74,11 +74,11 @@ export async function getTask(id: string): Promise<Task | null> {
 	return doc ? toTask(doc) : null;
 }
 
-/** New tasks are placed at the top of the list. */
+/** New tasks go next to `input.position.anchorId`, or at the top of the list. */
 export async function createTask(input: TaskCreate): Promise<Task> {
 	const data = taskCreateSchema.parse(input);
 	const col = await tasks();
-	const [first] = await col.find({ deletedAt: null }).sort({ order: 1 }).limit(1).toArray();
+	const order = await insertionOrder(data.position);
 	const now = new Date();
 	const doc: TaskDoc = {
 		_id: newId(),
@@ -91,13 +91,29 @@ export async function createTask(input: TaskCreate): Promise<Task> {
 		dueAllDay: data.dueAllDay,
 		estimateMinutes: data.estimateMinutes,
 		subtasks: data.subtasks,
-		order: first ? first.order - 1 : 0,
+		order,
 		createdAt: now,
 		updatedAt: now,
 		deletedAt: null
 	};
 	await col.insertOne(doc);
 	return toTask(doc);
+}
+
+/**
+ * The `order` for a new task. Inserting next to an anchor shifts everything from that
+ * slot down by one; an unknown anchor falls back to the top.
+ */
+async function insertionOrder(position: TaskCreate['position']): Promise<number> {
+	const col = await tasks();
+	const anchor = position && (await col.findOne({ _id: position.anchorId, deletedAt: null }));
+	if (position && anchor) {
+		const order = position.side === 'below' ? anchor.order + 1 : anchor.order;
+		await col.updateMany({ order: { $gte: order } }, { $inc: { order: 1 } });
+		return order;
+	}
+	const [first] = await col.find({ deletedAt: null }).sort({ order: 1 }).limit(1).toArray();
+	return first ? first.order - 1 : 0;
 }
 
 export async function updateTask(id: string, patch: TaskPatch): Promise<Task | null> {

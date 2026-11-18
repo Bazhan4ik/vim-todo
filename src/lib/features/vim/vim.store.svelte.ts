@@ -1,6 +1,7 @@
-// Browser state for vim-style navigation: which task the cursor is on and whether its
-// title is being edited. Knows nothing about tasks beyond the ids on screen; the page
-// passes `cursorId` / `renamingId` into the task list.
+// Browser state for vim-style navigation: which task the cursor is on, whether its
+// title is being edited, and where a new task is being opened. Knows nothing about
+// tasks beyond the ids on screen; the page passes `cursorId` / `renamingId` / `draft`
+// into the task list.
 import { move, place, resolve, START, type Cursor } from './cursor';
 import type { Command } from './keymap';
 
@@ -12,6 +13,8 @@ export class VimStore {
 	cursorId = $derived.by(() => resolve(this.#ids(), this.#cursor));
 	/** The task whose title is being edited inline, if any. */
 	renamingId = $state<string | null>(null);
+	/** Where a new task is being typed (`o` / `O`), relative to the task it was opened from. */
+	draft = $state<{ anchorId: string | null; side: 'above' | 'below' } | null>(null);
 
 	/** `ids` returns the ids of the tasks on screen, in display order. */
 	constructor(ids: () => string[]) {
@@ -25,8 +28,13 @@ export class VimStore {
 			case 'up':
 				return this.#move(-1);
 			case 'edit':
+				this.draft = null;
 				this.renamingId = this.cursorId;
 				return;
+			case 'open-below':
+				return this.#open('below');
+			case 'open-above':
+				return this.#open('above');
 		}
 	}
 
@@ -37,6 +45,17 @@ export class VimStore {
 
 	stopRenaming() {
 		this.renamingId = null;
+	}
+
+	/** Ends the draft; moves the cursor onto the new task if one was created. */
+	stopDraft(createdId: string | null) {
+		this.draft = null;
+		if (createdId) this.pick(createdId);
+	}
+
+	#open(side: 'above' | 'below') {
+		this.renamingId = null;
+		this.draft = { anchorId: this.cursorId, side };
 	}
 
 	#move(delta: number) {
