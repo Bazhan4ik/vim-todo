@@ -14,6 +14,8 @@
 		tz,
 		expanded,
 		ontoggle,
+		renaming = false,
+		onrenamed,
 		note,
 		actions
 	}: {
@@ -24,6 +26,9 @@
 		tz: string;
 		expanded: boolean;
 		ontoggle: () => void;
+		/** Show the title as a focused input with its text selected. */
+		renaming?: boolean;
+		onrenamed?: () => void;
 		note?: Snippet<[Task]>;
 		actions?: Snippet<[Task]>;
 	} = $props();
@@ -40,6 +45,28 @@
 		store.update(task.id, {
 			subtasks: task.subtasks.map((s) => (s.id === id ? { ...s, done } : s))
 		});
+	}
+
+	// Inline title editing: Enter or leaving the field saves, Escape cancels.
+	let renameDone = false;
+
+	function startRename(input: HTMLInputElement) {
+		renameDone = false;
+		input.focus();
+		input.select();
+	}
+
+	function finishRename(input: HTMLInputElement, save: boolean) {
+		if (renameDone) return;
+		renameDone = true;
+		const value = input.value.trim();
+		if (save && value && value !== task.title) store.update(task.id, { title: value });
+		onrenamed?.();
+	}
+
+	function renameKeydown(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+		if (event.key === 'Enter') finishRename(event.currentTarget, true);
+		else if (event.key === 'Escape') finishRename(event.currentTarget, false);
 	}
 </script>
 
@@ -62,9 +89,21 @@
 
 	<div class="body">
 		<div class="head">
-			<button type="button" class="title" aria-expanded={expanded} onclick={ontoggle}>
-				{task.title}
-			</button>
+			{#if renaming}
+				<input
+					class="title rename"
+					value={task.title}
+					maxlength="300"
+					aria-label="Title"
+					onkeydown={renameKeydown}
+					onblur={(e) => finishRename(e.currentTarget, true)}
+					{@attach startRename}
+				/>
+			{:else}
+				<button type="button" class="title" aria-expanded={expanded} onclick={ontoggle}>
+					{task.title}
+				</button>
+			{/if}
 			<span class="meta">
 				{#if task.subtasks.length && (task.done || expanded)}
 					<span>{subtasksDone}/{task.subtasks.length}</span>
@@ -147,6 +186,14 @@
 		font-weight: 500;
 		line-height: 1.5;
 		overflow-wrap: anywhere;
+	}
+	.rename {
+		margin: -1px -5px;
+		padding: 0 4px;
+		background: var(--surface);
+		border: 1px solid var(--border-strong);
+		border-radius: 4px;
+		outline: none;
 	}
 	.meta {
 		flex: none;

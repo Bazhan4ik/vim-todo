@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The draggable list. Other features plug into each row through the `note` and
-	// `actions` snippets, so this component knows nothing about importance or Claude.
+	// `actions` snippets, and can drive a keyboard cursor through `cursorId` /
+	// `renamingId`, so this component knows nothing about importance, Claude or vim.
 	import type { Snippet } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { dragHandleZone, type DndEvent } from 'svelte-dnd-action';
@@ -15,7 +16,11 @@
 		now,
 		tz,
 		note,
-		actions
+		actions,
+		cursorId = null,
+		renamingId = null,
+		onpick,
+		onrenamed
 	}: {
 		/** The tasks to show, already filtered, in display order. */
 		tasks: Task[];
@@ -27,6 +32,14 @@
 		note?: Snippet<[Task]>;
 		/** Rendered in the footer of the expanded editor (e.g. "Get me started"). */
 		actions?: Snippet<[Task]>;
+		/** The row shown as focused (slightly highlighted and kept scrolled into view). */
+		cursorId?: string | null;
+		/** The row whose title is an input, with the text selected. */
+		renamingId?: string | null;
+		/** Called when the user clicks a row. */
+		onpick?: (id: string) => void;
+		/** Called when inline title editing ends (saved or cancelled). */
+		onrenamed?: () => void;
 	} = $props();
 
 	const FLIP_MS = 150;
@@ -45,6 +58,10 @@
 		dragOrder = null;
 		store.reorder(ids);
 	}
+
+	function scrollIntoView(node: HTMLElement) {
+		node.scrollIntoView({ block: 'nearest' });
+	}
 </script>
 
 {#if items.length === 0}
@@ -57,7 +74,12 @@
 		onfinalize={finalize}
 	>
 		{#each items as task (task.id)}
-			<li animate:flip={{ duration: FLIP_MS }}>
+			<li
+				animate:flip={{ duration: FLIP_MS }}
+				class:cursor={cursorId === task.id}
+				onpointerdown={() => onpick?.(task.id)}
+				{@attach cursorId === task.id && scrollIntoView}
+			>
 				<TaskRow
 					{task}
 					{store}
@@ -67,6 +89,8 @@
 					{note}
 					{actions}
 					expanded={expandedId === task.id}
+					renaming={renamingId === task.id}
+					{onrenamed}
 					ontoggle={() => (expandedId = expandedId === task.id ? null : task.id)}
 				/>
 			</li>
@@ -86,6 +110,9 @@
 	li {
 		border-bottom: 1px solid var(--border);
 		background: var(--surface);
+	}
+	li.cursor {
+		background: var(--cursor-row);
 	}
 	li:first-child {
 		border-radius: var(--radius) var(--radius) 0 0;

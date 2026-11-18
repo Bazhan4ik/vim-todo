@@ -27,6 +27,7 @@ open its folder; to remove one, delete the folder and the few lines that referen
 | Importance notes | `features/importance/` | `engine.ts` (pure algorithm), `config.ts` (waking hours, thresholds), `importance.server.ts` (feeds tasks + calendar into the engine), store, `ui/ImportanceNote.svelte` |
 | Google Calendar | `features/calendar/` | `google.server.ts` (raw OAuth + API calls), `calendar.server.ts` (token storage, cache, `getBusyEvents`), `ui/CalendarSettings.svelte` |
 | Claude connector (MCP) | `features/claude/` | `mcp.server.ts` (endpoint), `tools.server.ts`, `prompts.server.ts`, `brief.server.ts` (the "get me started" instructions), `context.server.ts` (shared lookups/formatting), `link.ts`, `ui/` |
+| Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (key → command; add shortcuts here), `cursor.ts` (pure cursor movement), `vim.store.svelte.ts` (cursor + renaming state), `ui/VimKeys.svelte` (window key listener) |
 | Trusted devices + write limits | `features/devices/` | `policy.ts` (the limits), `trust.server.ts` (cookie), `guard.server.ts` (`guard(event, action, count)`), `ui/` |
 
 Shared infrastructure is in `src/lib/core/`: `db.server.ts` (the one Mongo connection,
@@ -40,8 +41,9 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 ### Wiring (the only places features meet)
 
 - `src/routes/+page.svelte`: creates the stores and passes importance notes and the Claude
-  button into the task list as snippets (`note`, `actions`). The tasks UI does not import
-  other features.
+  button into the task list as snippets (`note`, `actions`), and the vim cursor as props
+  (`cursorId`, `renamingId`, `onpick`, `onrenamed`). The tasks UI does not import other
+  features.
 - `src/routes/settings/+page.svelte` + `+page.server.ts`: one section per feature.
 - `src/lib/features/claude/context.server.ts`: reads tasks, categories and importance.
 - `src/lib/features/importance/importance.server.ts`: reads calendar busy times.
