@@ -13,7 +13,7 @@ function engineTask(task: Task, tz: string): EngineTask {
 	return {
 		id: task.id,
 		done: task.done,
-		estimateMinutes: task.estimateMinutes,
+		estimateMinutes: task.properties.estimate,
 		dueAt: dueDate ? new Date(dueInstant(dueDate, dueTime, tz)).toISOString() : null,
 		dueAllDay: !dueTime
 	};

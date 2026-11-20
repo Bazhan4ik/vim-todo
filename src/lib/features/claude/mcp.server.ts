@@ -10,7 +10,8 @@ import { registerTools } from './tools.server';
 
 const INSTRUCTIONS = `This server is the user's personal todo list (tasks, subtasks, categories, deadlines).
 When the user writes "/get-me-started <something>" or asks for help beginning a task, call get_me_started with their words.
-Each task has a "first steps" note written by the user: treat it as their plan for how to begin.
+A task can have a note written by the user (often their plan for how to begin), tags, a deadline and a time estimate.
+Only use categories that already exist; the user manages them in the app.
 Importance notes are computed from the user's Google Calendar and deadlines.`;
 
 export function isMcpEnabled(): boolean {

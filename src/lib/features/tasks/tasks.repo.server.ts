@@ -15,14 +15,15 @@ export const TRASH_RETENTION_DAYS = 30;
 interface TaskDoc {
 	_id: string;
 	title: string;
-	description: string;
+	/** Before the note and the time estimate were properties (see migrateNoteAndEstimate). */
+	description?: string;
+	estimateMinutes?: number | null;
 	categoryId: string | null;
 	done: boolean;
 	doneAt: Date | null;
 	/** Before due dates were properties (see migrateDueDates). */
 	dueAt?: Date | null;
 	dueAllDay?: boolean;
-	estimateMinutes: number | null;
 	subtasks: Subtask[];
 	/** Older tasks have none; read with `readProperties`. */
 	properties?: Record<string, unknown>;
@@ -42,7 +43,8 @@ const tasks = () =>
 			),
 			// For a calendar: tasks due in a range of dates.
 			col.createIndex({ 'properties.dueDate': 1 }),
-			migrateDueDates(col)
+			migrateDueDates(col),
+			migrateNoteAndEstimate(col)
 		])
 	);
 
@@ -77,17 +79,45 @@ async function migrateDueDates(col: Collection<TaskDoc>) {
 	console.info(`Moved ${old.length} task due date(s) into properties, read in timezone ${tz}.`);
 }
 
+/**
+ * Once: the "first steps" note (`description`) and the time estimate (`estimateMinutes`)
+ * used to be fields of their own. They become the note and estimate properties; a task
+ * with both a note and first steps keeps both, in one note. Running it again finds
+ * nothing to do.
+ */
+async function migrateNoteAndEstimate(col: Collection<TaskDoc>) {
+	const old = await col.find({ $or: [{ description: { $exists: true } }, { estimateMinutes: { $exists: true } }] }).toArray();
+	if (old.length === 0) return;
+	await col.bulkWrite(
+		old.map((doc) => {
+			const note = typeof doc.properties?.note === 'string' ? doc.properties.note : '';
+			const firstSteps = doc.description?.trim() ? doc.description : '';
+			return {
+				updateOne: {
+					filter: { _id: doc._id },
+					update: {
+						$set: {
+							'properties.note': [note, firstSteps].filter((text) => text.trim()).join('\n\n'),
+							'properties.estimate': doc.properties?.estimate ?? doc.estimateMinutes ?? null
+						},
+						$unset: { description: '', estimateMinutes: '' }
+					}
+				}
+			};
+		})
+	);
+	console.info(`Moved the first steps and time estimate of ${old.length} task(s) into properties.`);
+}
+
 const iso = (date: Date | null) => (date ? date.toISOString() : null);
 
 function toTask(doc: TaskDoc): Task {
 	return {
 		id: doc._id,
 		title: doc.title,
-		description: doc.description,
 		categoryId: doc.categoryId,
 		done: doc.done,
 		doneAt: iso(doc.doneAt),
-		estimateMinutes: doc.estimateMinutes,
 		subtasks: doc.subtasks.map((s) => ({ ...s, properties: readProperties(s.properties, 'subtask') })),
 		properties: readProperties(doc.properties, 'task'),
 		order: doc.order,
@@ -128,11 +158,9 @@ function newDoc(valid: z.output<typeof taskCreateSchema>, order: number, now: Da
 	return {
 		_id: newId(),
 		title: valid.title,
-		description: valid.description,
 		categoryId: valid.categoryId,
 		done: valid.done,
 		doneAt: valid.done ? now : null,
-		estimateMinutes: valid.estimateMinutes,
 		subtasks: valid.subtasks,
 		properties: valid.properties,
 		order,

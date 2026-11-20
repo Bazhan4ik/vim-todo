@@ -107,9 +107,6 @@
 		<!-- A finished task keeps its subtasks (each is ticked on its own), but its notes go quiet. -->
 		{#if !task.done && !folded}
 			{@render note?.(task)}
-			{#if task.description}
-				<p class="description">{task.description}</p>
-			{/if}
 		{/if}
 		{#if shownSubtasks.length && !folded}
 			<ul class="subtasks">
@@ -204,18 +201,6 @@
 	}
 	.overdue {
 		color: var(--danger);
-	}
-	.description {
-		margin-top: 2px;
-		font-size: 13px;
-		color: var(--text-2);
-		white-space: pre-line;
-		overflow-wrap: anywhere;
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		overflow: hidden;
 	}
 	/* Subtasks look exactly like task rows (same text, box, padding and 2px gap as the
 	   list), just indented. The margins line the first and last one up with the row's

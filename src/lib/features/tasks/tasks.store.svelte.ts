@@ -174,9 +174,7 @@ export class TasksStore {
 		const added = [...subtaskIds, ...children.flatMap((t) => t.subtasks.map((s) => s.id))];
 		const originals: TaskCreate[] = children.map((t) => ({
 			title: t.title,
-			description: t.description,
 			categoryId: t.categoryId,
-			estimateMinutes: t.estimateMinutes,
 			subtasks: t.subtasks,
 			properties: t.properties,
 			done: t.done

@@ -19,15 +19,11 @@ export interface Subtask {
 export interface Task {
 	id: string;
 	title: string;
-	/** "First steps": a short note on how to begin. Also read by Claude. */
-	description: string;
 	categoryId: string | null;
 	done: boolean;
 	doneAt: string | null;
-	/** How long the task should take; null = use the importance default. */
-	estimateMinutes: number | null;
 	subtasks: Subtask[];
-	/** Extra information shown in the details pane, including the due date (see properties.ts, due.ts). */
+	/** Extra information shown in the details pane: the note, due date, time estimate, ... (see properties.ts, due.ts). */
 	properties: TaskProperties;
 	/** Manual list position; lower comes first. */
 	order: number;
@@ -50,17 +46,13 @@ export const subtasksSchema = z.array(subtaskSchema).max(MAX_SUBTASKS);
 
 const fields = {
 	title: z.string().trim().min(1, 'Title is required.').max(300),
-	description: z.string().max(5000),
 	categoryId: z.string().max(64).nullable(),
-	estimateMinutes: z.number().int().min(5).max(6000).nullable(),
 	subtasks: subtasksSchema
 };
 
 export const taskCreateSchema = z.object({
 	title: fields.title,
-	description: fields.description.default(''),
 	categoryId: fields.categoryId.default(null),
-	estimateMinutes: fields.estimateMinutes.default(null),
 	subtasks: fields.subtasks.default([]),
 	// prefault, not default: the empty object still goes through the schema, which fills it in.
 	properties: taskPropertiesSchema.prefault({}),

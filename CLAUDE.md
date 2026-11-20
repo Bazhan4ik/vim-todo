@@ -143,13 +143,16 @@ Task properties (shown in the details pane) live in `task.properties` and
 (`PROPERTIES`): label, `kind`, `for` (`['task']`, or `['task', 'subtask']`), zod schema,
 empty value, placeholder, `describe` (plain text, e.g. for Claude), and optionally
 `inList` (also shown at the end of the task's line), `start` (the details pane opens
-there), `text` (typed in a fixed format: parse/format/hint, as the due date and time),
+there), `text` (typed in a fixed format: parse/format/hint, as the due date, time and
+estimate),
 `alsoSet` (other properties that change along, saved and undone together) and
 `hiddenFromClaude`. Validation, storage (`$set properties.<key>`), the API, undo, the details pane,
 `>>`/`<<` (what both kinds have moves along) and Claude's view of a task all follow from
 that entry. A property of a new `kind` (date, ...) also needs an `Editor` (and, for
 `inList`, an `Inline`) in `tasks/ui/details/editors.ts`. No database migration: anything
-without the property reads as its empty value.
+without the property reads as its empty value. Claude can only *set* a property that
+`create_task` / `update_task` take (`claude/tools.server.ts`: note, tags, due, estimate);
+add a parameter there for a new one.
 
 ## Docs for the owner
 

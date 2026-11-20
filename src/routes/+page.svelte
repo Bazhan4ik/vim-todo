@@ -141,7 +141,7 @@
 	// Recompute importance whenever something that affects deadlines changes.
 	const deadlineSignature = $derived(
 		tasks.tasks
-			.map((t) => `${t.id}:${t.done}:${t.properties.dueDate}:${t.properties.dueTime}:${t.estimateMinutes}`)
+			.map((t) => `${t.id}:${t.done}:${t.properties.dueDate}:${t.properties.dueTime}:${t.properties.estimate}`)
 			.join('|')
 	);
 	$effect(() => {

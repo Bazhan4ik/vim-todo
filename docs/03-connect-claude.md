@@ -6,8 +6,9 @@ The app exposes your tasks to Claude through a **connector** (an MCP server) at:
 https://your-domain/mcp/<MCP_SECRET>
 ```
 
-Once connected, Claude can find a task, read its "First steps" note, subtasks, deadline and
-importance note, and help you begin. It can also add and update tasks for you.
+Once connected, Claude can find a task, read its note, tags, subtasks, deadline, time
+estimate and importance note, and help you begin. It can also add and update tasks for you,
+including the note, tags and estimate you see in the details pane.
 
 ## Set it up (once)
 
@@ -34,20 +35,20 @@ In any chat, type:
 /get-me-started journal assignment
 ```
 
-Claude looks up the task that best matches "journal assignment", reads your first-steps note
-and subtasks, does the groundwork for the first step (with web search if it is turned on in
+Claude looks up the task that best matches "journal assignment", reads your note and
+subtasks, does the groundwork for the first step (with web search if it is turned on in
 that chat), and ends with one small thing you can do right now. If several tasks match, it
 asks which one.
 
 Other things that work in plain language:
 
 - "What should I work on today?" (uses the importance notes)
-- "Add a task to email Professor Lee, school, due Friday 5pm, about 30 minutes"
+- "Add a task to email Professor Lee, school, due Friday 5pm, about 30 minutes, tag it Quick"
 - "Break my resume task into subtasks and save them"
 - "I finished finding sources, tick it off"
 
-The web app currently has no **Get me started in Claude** button (it lived in the task
-editor, which is hidden for now); type `/get-me-started <task>` in Claude instead.
+The web app has no **Get me started in Claude** button (it lived in the old task editor,
+which was removed); type `/get-me-started <task>` in Claude instead.
 
 `/get-me-started` is ordinary text that the connector tells Claude how to interpret, so it
 works wherever the connector is enabled, including the mobile app. The connector also
@@ -70,13 +71,14 @@ not required, but it makes the command more reliable and lets you tune how Claud
 | `get_me_started` | Finds a task and returns everything needed to help you begin |
 | `list_tasks` | Lists tasks, optionally by category or search words |
 | `get_task` | Full details of one task |
-| `create_task` | Adds a task (title, first steps, category, due, estimate, subtasks) |
-| `update_task` | Changes fields or marks a task done |
+| `create_task` | Adds a task (title, note, tags, category, due, estimate, subtasks) at the top of its category |
+| `update_task` | Changes the title, note, tags, category, due date or estimate, or marks it done |
 | `add_subtasks` | Appends subtasks |
 | `set_subtask_done` | Ticks or unticks one subtask |
 
 There is deliberately **no delete tool**: nothing Claude does through the connector can
-remove a task.
+remove a task. Claude also can't create categories: it only files tasks under the ones you
+already have (or none).
 
 ## Changing the behaviour
 

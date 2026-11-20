@@ -251,9 +251,7 @@ export function restoreSubtasks(
 /** What tasks lose by becoming subtasks, for the toast: e.g. "due date and category". */
 export function droppedFields(tasks: readonly Task[]): string | null {
 	const lost = [
-		tasks.some((t) => t.description.trim() !== '') && 'first steps',
 		tasks.some((t) => t.categoryId !== null) && 'category',
-		tasks.some((t) => t.estimateMinutes !== null) && 'time estimate',
 		// Task properties with a value that subtasks don't have, e.g. "tags".
 		...[...new Set(tasks.flatMap((t) => filledProperties(t.properties, 'task')))]
 			.filter((key) => !keysFor('subtask').includes(key))

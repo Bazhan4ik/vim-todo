@@ -7,8 +7,9 @@ A personal todo list.
 - **Importance notes**: the app reads your Google Calendar and each task's deadline and
   time estimate, and tells you when you actually have to start
   ("Due tomorrow. You're free until 12 PM, then booked until it's due. Start now.").
-- **First steps**: a short note on each task about how to begin, which Claude can read.
-  Type `/get-me-started journal assignment` in a Claude chat and it picks up from your note.
+- **Details** (`l` on a task): tags, a note, due date and time, and a time estimate.
+  Claude can read and write them; type `/get-me-started journal assignment` in a Claude chat
+  and it picks up from your note.
 - No login. Devices you haven't marked as trusted can add or remove at most 2 items an hour.
 
 ## Quick start

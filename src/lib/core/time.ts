@@ -144,3 +144,16 @@ export function formatDuration(minutes: number): string {
 	if (h === 0) return `${m}m`;
 	return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
+
+/** Typed durations in minutes: "1h 30m", "1h30", "1.5h", "90m", "90" (minutes), "1:30". null = doesn't read. */
+export function parseDuration(input: string): number | null {
+	const text = input.trim().toLowerCase().replace(',', '.');
+	const clock = /^(\d+):([0-5]\d)$/.exec(text);
+	if (clock) return +clock[1] * 60 + +clock[2];
+	if (/^\d+$/.test(text)) return +text;
+	const m = /^(?:(\d+(?:\.\d+)?)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*(?:m(?:in(?:ute)?s?)?)?)?$/.exec(text);
+	if (!m || (m[1] === undefined && m[2] === undefined)) return null;
+	// "30" after hours is minutes; on its own (no "h") it needs the "m".
+	if (m[1] === undefined && !/m/.test(text)) return null;
+	return Math.round(Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0));
+}

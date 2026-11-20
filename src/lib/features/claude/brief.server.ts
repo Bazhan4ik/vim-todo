@@ -10,7 +10,7 @@ import {
 } from './context.server';
 
 const GUIDANCE = `How to help (the user asked to "get started" on this task):
-1. Treat the "First steps" note as the user's own plan. Take its first concrete step and do the groundwork right now: research it (use web search if you have it), summarise what you found with sources, and where a choice is needed offer 2-3 specific options with a recommendation.
+1. Treat the task's note as the user's own plan. Take its first concrete step and do the groundwork right now: research it (use web search if you have it), summarise what you found with sources, and where a choice is needed offer 2-3 specific options with a recommendation.
 2. If there are unchecked subtasks, begin with the first unchecked one. If the note is empty and there are no subtasks, propose a short first step yourself.
 3. Keep it practical and brief. Finish with one small action the user can do in the next 10-15 minutes.
 4. Mention the deadline only if the importance line says time is tight.

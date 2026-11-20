@@ -26,11 +26,9 @@ import { MAX_SUBTASKS, type Task } from './types';
 const task = (id: string, overrides: Partial<Task> = {}): Task => ({
 	id,
 	title: id,
-	description: '',
 	categoryId: null,
 	done: false,
 	doneAt: null,
-	estimateMinutes: null,
 	subtasks: [],
 	properties: props(),
 	order: 0,
@@ -40,7 +38,7 @@ const task = (id: string, overrides: Partial<Task> = {}): Task => ({
 	...overrides
 });
 
-const props = (p: Partial<Task['properties']> = {}): Task['properties'] => ({ tags: [], dueDate: null, dueTime: null, note: '', ...p });
+const props = (p: Partial<Task['properties']> = {}): Task['properties'] => ({ tags: [], dueDate: null, dueTime: null, note: '', estimate: null, ...p });
 const sub = (id: string, done = false) => ({ id, title: id, done, properties: { note: '' } });
 
 // u, lost (no category) | School: s1 [s1a, s1b], s2 | Empty: (nothing) | Job: j1
@@ -333,10 +331,10 @@ describe('restoreSubtasks', () => {
 
 describe('droppedFields', () => {
 	it('is null when nothing is lost, else names it', () => {
-		expect(droppedFields([task('a', { description: '  ' })])).toBeNull();
+		expect(droppedFields([task('a')])).toBeNull();
 		expect(
-			droppedFields([task('a', { description: 'x', categoryId: 'c' }), task('b', { estimateMinutes: 30 })])
-		).toBe('first steps, category and time estimate');
+			droppedFields([task('a', { categoryId: 'c', properties: props({ tags: ['Quick'] }) }), task('b', { properties: props({ estimate: 30 }) })])
+		).toBe('category, tags and time estimate');
 		// The note moves along into the subtask; tags can't.
 		expect(droppedFields([task('a', { properties: props({ tags: [], note: 'call first' }) })])).toBeNull();
 		expect(droppedFields([task('a', { properties: props({ tags: ['Quick'], note: '' }) })])).toBe('tags');

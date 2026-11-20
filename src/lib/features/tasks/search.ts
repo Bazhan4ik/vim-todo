@@ -28,7 +28,7 @@ export function scoreTask(task: Task, query: string, categoryName = ''): number 
 
 	const title = normalize(task.title);
 	const body = normalize(
-		[task.description, categoryName, ...task.subtasks.map((s) => s.title)].join(' ')
+		[task.properties.note, ...task.properties.tags, categoryName, ...task.subtasks.map((s) => s.title)].join(' ')
 	);
 
 	let score = 0;

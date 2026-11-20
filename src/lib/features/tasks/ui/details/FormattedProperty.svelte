@@ -1,5 +1,6 @@
 <script lang="ts">
-	// A value typed as short text in a fixed format (a date as dd-mm-yy, a time as hh-mm;
+	// A value typed as short text in a fixed format (a date as dd-mm-yy, a time as hh-mm, a
+	// time estimate as 1h 30m;
 	// see `text` on the property). Enter, Esc or clicking away saves if it reads; if it
 	// doesn't, Enter keeps the box open (marked), Esc and clicking away drop the change.
 	// An empty box removes the value.

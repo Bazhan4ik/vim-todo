@@ -8,13 +8,14 @@
 // both have it; `kind` picks its editor (ui/details/editors.ts), and a new kind needs a
 // new editor there. Pure.
 import { z } from 'zod';
+import { formatDuration, parseDuration } from '#lib/core/time.ts';
 import { formatDateInput, formatDateLong, formatTimeInput, isValidDate, isValidTime, parseDateInput, parseTimeInput } from './due';
 
 /** What a property can belong to. Subtasks get a smaller set. */
 export type PropertyOwner = 'task' | 'subtask';
 
 /** Which editor shows a property. */
-export type PropertyKind = 'text' | 'tags' | 'date' | 'time';
+export type PropertyKind = 'text' | 'tags' | 'date' | 'time' | 'duration';
 
 export interface PropertyDef<S extends z.ZodType = z.ZodType> {
 	label: string;
@@ -58,6 +59,7 @@ const define = <S extends z.ZodType, const F extends readonly PropertyOwner[]>(
 ) => def;
 
 export const MAX_TAGS = 20;
+export const ESTIMATE_MINUTES = { min: 5, max: 6000 };
 
 /** In the order the details pane shows them, below the title. */
 export const PROPERTIES = {
@@ -81,7 +83,9 @@ export const PROPERTIES = {
 		empty: '',
 		placeholder: 'Add a note',
 		isEmpty: (text) => text.trim() === '',
-		describe: (text) => text
+		describe: (text) => text,
+		// Claude gets it on its own line, also when empty (see claude/context.server.ts).
+		hiddenFromClaude: true
 	}),
 	// The due date: a calendar date and an optional time, in the user's timezone (see due.ts).
 	dueDate: define({
@@ -119,6 +123,26 @@ export const PROPERTIES = {
 		// A time on a task without a date means today.
 		alsoSet: (time, current, today) => (time !== null && !current.dueDate ? { dueDate: today } : {}),
 		hiddenFromClaude: true
+	}),
+	// How long the task should take, in minutes. Empty = the importance default (importance/config.ts).
+	estimate: define({
+		label: 'Time estimate',
+		kind: 'duration',
+		for: ['task'],
+		schema: z.number().int().min(ESTIMATE_MINUTES.min).max(ESTIMATE_MINUTES.max).nullable(),
+		empty: null,
+		placeholder: 'Add a time estimate',
+		isEmpty: (minutes) => minutes === null,
+		describe: (minutes) => (minutes === null ? '' : formatDuration(minutes)),
+		text: {
+			parse: (input) => {
+				if (!input.trim()) return { value: null };
+				const minutes = parseDuration(input);
+				return minutes !== null && minutes >= ESTIMATE_MINUTES.min && minutes <= ESTIMATE_MINUTES.max ? { value: minutes } : null;
+			},
+			format: (minutes) => (minutes === null ? '' : formatDuration(minutes)),
+			hint: '1h 30m'
+		}
 	})
 };
 

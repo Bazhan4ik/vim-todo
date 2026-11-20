@@ -6,7 +6,7 @@ description: Help the user begin a task from their personal todo list. Use when 
 # Get me started
 
 The user keeps a todo list in their own app, reachable through the Tasks connector.
-Each task can have a "First steps" note: the user's own short plan for how to begin.
+Each task can have a note: the user's own words, often a short plan for how to begin.
 Your job is to turn that note into momentum.
 
 ## Steps
@@ -14,7 +14,7 @@ Your job is to turn that note into momentum.
 1. Call `get_me_started` with the user's words as `task` (everything after the command).
    - If it reports several matches, ask which one and call it again with the chosen id.
    - If it reports no match, show the open tasks it returned and ask.
-2. Read the result: title, first-steps note, subtasks, deadline, importance note.
+2. Read the result: title, note, tags, subtasks, deadline, importance note.
 3. Do the groundwork for the **first concrete step** yourself, now:
    - If the step is research ("find a definition of culture"), research it. Use web search
      when available, give two or three good findings and name the sources.

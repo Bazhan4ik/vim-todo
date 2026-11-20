@@ -23,5 +23,6 @@ export const EDITORS: Record<PropertyKind, { Editor: Component<EditorProps>; Inl
 	tags: { Editor: TagsProperty, Inline: TagChips },
 	// Typed as short text for now; a calendar picker could replace these later.
 	date: { Editor: FormattedProperty },
-	time: { Editor: FormattedProperty }
+	time: { Editor: FormattedProperty },
+	duration: { Editor: FormattedProperty }
 };

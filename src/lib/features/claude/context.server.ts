@@ -1,6 +1,6 @@
 // Loads everything the Claude connector needs to talk about tasks, and renders
 // tasks as plain text for the model. Used by tools.server.ts and prompts.server.ts.
-import { formatClock, formatDay, formatDuration } from '#lib/core/time.ts';
+import { formatClock, formatDay } from '#lib/core/time.ts';
 import { resolveTimeZone } from '#lib/core/timezone.server.ts';
 import { listCategories } from '#lib/features/categories/categories.repo.server.ts';
 import type { Category } from '#lib/features/categories/types.ts';
@@ -33,6 +33,15 @@ export async function loadContext(): Promise<ClaudeContext> {
 export function findCategory(categories: Category[], name: string): Category | undefined {
 	const wanted = name.trim().toLowerCase();
 	return categories.find((c) => c.name.toLowerCase() === wanted);
+}
+
+/** Every tag in use, spelled as it first appears, so Claude can reuse them. */
+export function knownTags(ctx: ClaudeContext): string[] {
+	const seen = new Map<string, string>();
+	for (const task of ctx.tasks) {
+		for (const tag of task.properties.tags) if (!seen.has(tag.toLowerCase())) seen.set(tag.toLowerCase(), tag);
+	}
+	return [...seen.values()];
 }
 
 /** Resolves a task by id, or by a loose phrase. Returns candidates when the phrase is ambiguous. */
@@ -83,6 +92,7 @@ function describeDue(task: Task, ctx: ClaudeContext): string {
 export function summarizeTask(task: Task, ctx: ClaudeContext): string {
 	const parts = [`${task.done ? '[x]' : '[ ]'} ${task.title}`];
 	if (task.categoryId && ctx.categoryNames[task.categoryId]) parts.push(`category: ${ctx.categoryNames[task.categoryId]}`);
+	if (task.properties.tags.length) parts.push(`tags: ${task.properties.tags.join(', ')}`);
 	if (task.properties.dueDate) parts.push(`due: ${describeDue(task, ctx)}`);
 	if (task.subtasks.length) {
 		parts.push(`subtasks: ${task.subtasks.filter((s) => s.done).length}/${task.subtasks.length} done`);
@@ -101,21 +111,21 @@ export function describeTask(task: Task, ctx: ClaudeContext): string {
 		`Id: ${task.id}`,
 		`Status: ${task.done ? 'done' : 'open'}`,
 		`Category: ${(task.categoryId && ctx.categoryNames[task.categoryId]) || 'none'}`,
-		`Due: ${describeDue(task, ctx)}`,
-		`Time estimate: ${task.estimateMinutes ? formatDuration(task.estimateMinutes) : 'not set'}`
+		`Due: ${describeDue(task, ctx)}`
 	];
 	if (importance?.note) lines.push(`Importance: ${importance.level}. ${importance.note}`);
-	lines.push(
-		`First steps (the user's own note on how to begin): ${task.description.trim() || '(empty)'}`
-	);
-	// Task properties from the details pane (see tasks/properties.ts), those with a value.
+	lines.push(`Note (the user's own; often their plan for how to begin): ${task.properties.note.trim() || '(empty)'}`);
+	// The other task properties from the details pane (see tasks/properties.ts), those with a value.
 	for (const key of filledProperties(task.properties, 'task')) {
 		if (propertyDef(key).hiddenFromClaude) continue;
 		lines.push(`${propertyDef(key).label}: ${propertyDef(key).describe(task.properties[key])}`);
 	}
 	if (task.subtasks.length) {
 		lines.push('Subtasks:');
-		for (const sub of task.subtasks) lines.push(`  ${sub.done ? '[x]' : '[ ]'} ${sub.title} (subtask id: ${sub.id})`);
+		for (const sub of task.subtasks) {
+			lines.push(`  ${sub.done ? '[x]' : '[ ]'} ${sub.title} (subtask id: ${sub.id})`);
+			if (sub.properties.note.trim()) lines.push(`      Note: ${sub.properties.note.trim()}`);
+		}
 	} else {
 		lines.push('Subtasks: none');
 	}

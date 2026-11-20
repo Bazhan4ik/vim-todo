@@ -15,11 +15,11 @@ import {
 } from './properties';
 import { taskCreateSchema, taskPatchSchema } from './types';
 
-const EMPTY = { tags: [], dueDate: null, dueTime: null, note: '' };
+const EMPTY = { tags: [], dueDate: null, dueTime: null, note: '', estimate: null };
 
 describe('properties', () => {
-	it('gives tasks tags, a note, and a due date and time; subtasks only a note', () => {
-		expect(keysFor('task')).toEqual(['tags', 'note', 'dueDate', 'dueTime']);
+	it('gives tasks tags, a note, a due date and time and a time estimate; subtasks only a note', () => {
+		expect(keysFor('task')).toEqual(['tags', 'note', 'dueDate', 'dueTime', 'estimate']);
 		expect(keysFor('subtask')).toEqual(['note']);
 	});
 
@@ -64,7 +64,7 @@ describe('properties', () => {
 	});
 
 	it('lays out the details pane: title, then the properties; the cursor starts on the tags', () => {
-		expect(detailLines('task')).toEqual(['title', 'tags', 'note', 'dueDate', 'dueTime']);
+		expect(detailLines('task')).toEqual(['title', 'tags', 'note', 'dueDate', 'dueTime', 'estimate']);
 		expect(detailLines('subtask')).toEqual(['title', 'note']);
 		expect(detailStart('task')).toBe('tags');
 		// Subtasks have no tags: their first property.
@@ -102,6 +102,27 @@ describe('due date and time', () => {
 		expect(taskPropertiesPatchSchema.safeParse({ dueDate: '2026-13-01' }).success).toBe(false);
 		expect(taskPropertiesPatchSchema.safeParse({ dueTime: '25:00' }).success).toBe(false);
 		expect(taskPropertiesPatchSchema.safeParse({ dueDate: null, dueTime: null }).success).toBe(true);
+	});
+});
+
+describe('time estimate', () => {
+	const estimate = { ...PROPERTIES.estimate, text: PROPERTIES.estimate.text! };
+
+	it('is typed like 1h 30m and stored in minutes', () => {
+		expect(estimate.text.parse('1h 30m', '2026-11-19')).toEqual({ value: 90 });
+		expect(estimate.text.parse('45m', '2026-11-19')).toEqual({ value: 45 });
+		expect(estimate.text.parse('', '2026-11-19')).toEqual({ value: null });
+		expect(estimate.text.format(90)).toBe('1h 30m');
+		expect(estimate.describe(120)).toBe('2h');
+		expect(estimate.text.hint).toBe('1h 30m');
+	});
+
+	it('refuses what does not read or is out of range', () => {
+		expect(estimate.text.parse('soon', '2026-11-19')).toBeNull();
+		expect(estimate.text.parse('2m', '2026-11-19')).toBeNull();
+		expect(estimate.text.parse('200h', '2026-11-19')).toBeNull();
+		expect(taskPropertiesPatchSchema.safeParse({ estimate: 3 }).success).toBe(false);
+		expect(taskPropertiesPatchSchema.safeParse({ estimate: null }).success).toBe(true);
 	});
 });
 

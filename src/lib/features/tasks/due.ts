@@ -99,14 +99,3 @@ export function dueFromInstant(ms: number, allDay: boolean, tz: string): { date:
 export function todayIn(tz: string, now = Date.now()): string {
 	return dueFromInstant(now, true, tz).date;
 }
-
-export const ESTIMATE_OPTIONS = [
-	{ minutes: 15, label: '15 min' },
-	{ minutes: 30, label: '30 min' },
-	{ minutes: 60, label: '1 hour' },
-	{ minutes: 120, label: '2 hours' },
-	{ minutes: 180, label: '3 hours' },
-	{ minutes: 300, label: '5 hours' },
-	{ minutes: 480, label: '8 hours' },
-	{ minutes: 960, label: '16 hours' }
-];

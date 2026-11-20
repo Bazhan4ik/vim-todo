@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayDiff, formatClock, formatDuration, formatWhen, parseLocalDateTime, zonedParts, zonedToUtc } from './time';
+import { dayDiff, formatClock, formatDuration, formatWhen, parseDuration, parseLocalDateTime, zonedParts, zonedToUtc } from './time';
 
 const TZ = 'America/New_York';
 
@@ -35,5 +35,26 @@ describe('time helpers', () => {
 		expect(formatWhen(zonedToUtc(2026, 11, 17, 16, 0, TZ), now, TZ, false)).toBe('today 4 PM');
 		expect(formatDuration(45)).toBe('45m');
 		expect(formatDuration(150)).toBe('2h 30m');
+	});
+
+	it('reads typed durations', () => {
+		for (const [input, minutes] of [
+			['1h 30m', 90],
+			['1h30', 90],
+			['1.5h', 90],
+			['1,5 h', 90],
+			['90m', 90],
+			['90 min', 90],
+			['90', 90],
+			['1:30', 90],
+			['2 hours', 120],
+			['45 minutes', 45],
+			[' 2h ', 120]
+		] as const) {
+			expect(parseDuration(input), input).toBe(minutes);
+		}
+		for (const input of ['', 'h', 'soon', '1:75', '1h 30x', '-5']) expect(parseDuration(input), input).toBeNull();
+		// What formatDuration writes reads back.
+		for (const minutes of [45, 60, 150]) expect(parseDuration(formatDuration(minutes))).toBe(minutes);
 	});
 });
