@@ -1,8 +1,12 @@
 // All MongoDB access for tasks (collection `tasks`). Nothing else touches the collection.
+import type { Collection } from 'mongodb';
 import type { z } from 'zod';
 import { collection } from '#lib/core/db.server.ts';
 import { DAY } from '#lib/core/time.ts';
+import { resolveTimeZone } from '#lib/core/timezone.server.ts';
+import { dueFromInstant } from './due';
 import { nestedSubtasks } from './outline';
+import { carryProperties, readProperties } from './properties';
 import { newId, taskCreateSchema, type Subtask, type Task, type TaskCreate, type TaskPatch } from './types';
 
 /** Deleted tasks stay restorable for this long, then MongoDB purges them. */
@@ -15,10 +19,13 @@ interface TaskDoc {
 	categoryId: string | null;
 	done: boolean;
 	doneAt: Date | null;
-	dueAt: Date | null;
-	dueAllDay: boolean;
+	/** Before due dates were properties (see migrateDueDates). */
+	dueAt?: Date | null;
+	dueAllDay?: boolean;
 	estimateMinutes: number | null;
 	subtasks: Subtask[];
+	/** Older tasks have none; read with `readProperties`. */
+	properties?: Record<string, unknown>;
 	order: number;
 	createdAt: Date;
 	updatedAt: Date;
@@ -32,9 +39,43 @@ const tasks = () =>
 			col.createIndex(
 				{ deletedAt: 1 },
 				{ expireAfterSeconds: (TRASH_RETENTION_DAYS * DAY) / 1000 }
-			)
+			),
+			// For a calendar: tasks due in a range of dates.
+			col.createIndex({ 'properties.dueDate': 1 }),
+			migrateDueDates(col)
 		])
 	);
+
+/**
+ * Once: due dates used to be an instant (`dueAt`, with `dueAllDay` for "that day, no
+ * time"). They become `properties.dueDate` / `dueTime` in the app's timezone
+ * (APP_TIMEZONE). The old values are kept in `legacyDue`, so a wrong timezone can be
+ * fixed later. Running it again finds nothing to do.
+ */
+async function migrateDueDates(col: Collection<TaskDoc>) {
+	const old = await col.find({ dueAt: { $exists: true } }).toArray();
+	if (old.length === 0) return;
+	const tz = resolveTimeZone();
+	await col.bulkWrite(
+		old.map((doc) => {
+			const due = doc.dueAt ? dueFromInstant(doc.dueAt.getTime(), doc.dueAllDay ?? true, tz) : null;
+			return {
+				updateOne: {
+					filter: { _id: doc._id },
+					update: {
+						$set: {
+							'properties.dueDate': due?.date ?? null,
+							'properties.dueTime': due?.time ?? null,
+							legacyDue: { dueAt: doc.dueAt ?? null, dueAllDay: doc.dueAllDay ?? true }
+						},
+						$unset: { dueAt: '', dueAllDay: '' }
+					}
+				}
+			};
+		})
+	);
+	console.info(`Moved ${old.length} task due date(s) into properties, read in timezone ${tz}.`);
+}
 
 const iso = (date: Date | null) => (date ? date.toISOString() : null);
 
@@ -46,10 +87,9 @@ function toTask(doc: TaskDoc): Task {
 		categoryId: doc.categoryId,
 		done: doc.done,
 		doneAt: iso(doc.doneAt),
-		dueAt: iso(doc.dueAt),
-		dueAllDay: doc.dueAllDay,
 		estimateMinutes: doc.estimateMinutes,
-		subtasks: doc.subtasks,
+		subtasks: doc.subtasks.map((s) => ({ ...s, properties: readProperties(s.properties, 'subtask') })),
+		properties: readProperties(doc.properties, 'task'),
 		order: doc.order,
 		createdAt: doc.createdAt.toISOString(),
 		updatedAt: doc.updatedAt.toISOString(),
@@ -92,10 +132,9 @@ function newDoc(valid: z.output<typeof taskCreateSchema>, order: number, now: Da
 		categoryId: valid.categoryId,
 		done: valid.done,
 		doneAt: valid.done ? now : null,
-		dueAt: valid.dueAt ? new Date(valid.dueAt) : null,
-		dueAllDay: valid.dueAllDay,
 		estimateMinutes: valid.estimateMinutes,
 		subtasks: valid.subtasks,
+		properties: valid.properties,
 		order,
 		createdAt: now,
 		updatedAt: now,
@@ -120,9 +159,10 @@ async function insertionOrder(position: TaskCreate['position']): Promise<number>
 }
 
 export async function updateTask(id: string, patch: TaskPatch): Promise<Task | null> {
-	const { dueAt, done, ...rest } = patch;
-	const set: Partial<TaskDoc> = { ...rest, updatedAt: new Date() };
-	if (dueAt !== undefined) set.dueAt = dueAt ? new Date(dueAt) : null;
+	const { done, properties, ...rest } = patch;
+	const set: Partial<TaskDoc> & Record<string, unknown> = { ...rest, updatedAt: new Date() };
+	// One key each, so setting one property leaves the others alone.
+	for (const [key, value] of Object.entries(properties ?? {})) set[`properties.${key}`] = value;
 	if (done !== undefined) {
 		set.done = done;
 		set.doneAt = done ? new Date() : null;
@@ -133,12 +173,60 @@ export async function updateTask(id: string, patch: TaskPatch): Promise<Task | n
 	return doc ? toTask(doc) : null;
 }
 
+/** The non-deleted tasks among `ids`. */
+export async function getTasks(ids: string[]): Promise<Task[]> {
+	const docs = await (await tasks()).find({ _id: { $in: [...new Set(ids)] }, deletedAt: null }).toArray();
+	return docs.map(toTask);
+}
+
+/** Removes tasks for good (not the trash), e.g. the undo of creating them. */
+export async function removeTasks(ids: string[]): Promise<void> {
+	if (ids.length) await (await tasks()).deleteMany({ _id: { $in: ids } });
+}
+
 /** Soft delete: the task moves to the trash and can be restored. */
 export async function deleteTask(id: string): Promise<boolean> {
 	const result = await (
 		await tasks()
 	).updateOne({ _id: id, deletedAt: null }, { $set: { deletedAt: new Date() } });
 	return result.modifiedCount === 1;
+}
+
+/** Soft-deletes several tasks at once; returns how many were deleted. */
+export async function deleteTasks(ids: string[]): Promise<number> {
+	const result = await (
+		await tasks()
+	).updateMany({ _id: { $in: ids }, deletedAt: null }, { $set: { deletedAt: new Date() } });
+	return result.modifiedCount;
+}
+
+/** Takes several tasks out of the trash at once. */
+export async function restoreTasks(ids: string[]): Promise<Task[]> {
+	const col = await tasks();
+	await col.updateMany(
+		{ _id: { $in: ids }, deletedAt: { $ne: null } },
+		{ $set: { deletedAt: null, updatedAt: new Date() } }
+	);
+	return (await col.find({ _id: { $in: ids }, deletedAt: null }).toArray()).map(toTask);
+}
+
+/** Moves every task of a category to the trash (the category is being deleted); returns their ids. */
+export async function deleteTasksInCategory(categoryId: string): Promise<string[]> {
+	const col = await tasks();
+	const ids = (await col.find({ categoryId, deletedAt: null }).project<{ _id: string }>({ _id: 1 }).toArray()).map(
+		(d) => d._id
+	);
+	if (ids.length) await col.updateMany({ _id: { $in: ids } }, { $set: { deletedAt: new Date() } });
+	return ids;
+}
+
+/** Puts tasks into a category (or none). */
+export async function assignCategory(ids: string[], categoryId: string | null): Promise<void> {
+	if (ids.length === 0) return;
+	await (await tasks()).updateMany(
+		{ _id: { $in: ids }, deletedAt: null },
+		{ $set: { categoryId, updatedAt: new Date() } }
+	);
 }
 
 export async function restoreTask(id: string): Promise<Task | null> {
@@ -225,7 +313,13 @@ export async function unnestSubtasks(
 		replacements ??
 		parent.subtasks
 			.filter((s) => wanted.has(s.id))
-			.map((s) => ({ title: s.title, done: s.done, categoryId: parent.categoryId }));
+			.map((s) => ({
+				title: s.title,
+				done: s.done,
+				categoryId: parent.categoryId,
+				// What both have (the note) moves along.
+				properties: carryProperties(s.properties ?? {}, 'task')
+			}));
 	if (inputs.length === 0) return null;
 
 	const now = new Date();

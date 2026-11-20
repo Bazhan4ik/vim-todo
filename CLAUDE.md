@@ -1,7 +1,9 @@
 # Control panel: personal todo app
 
 Single-user todo list with Google Calendar based "importance" notes and a Claude connector.
-SvelteKit 3 + Svelte 5 (runes) + MongoDB, deployed as a Node server (`adapter-node`).
+SvelteKit 3 + Svelte 5 (runes) + MongoDB. Deployed on Vercel (`adapter-vercel`, picked in
+`vite.config.ts` when `VERCEL` is set, as it is during Vercel builds) or as a Node server
+(`adapter-node`, everywhere else). Server code must not rely on in-memory state lasting.
 
 ## Commands
 
@@ -22,32 +24,69 @@ open its folder; to remove one, delete the folder and the few lines that referen
 
 | Feature | Folder | What is in it |
 | --- | --- | --- |
-| Tasks, subtasks, ordering, trash | `features/tasks/` | `types.ts` (shapes + zod validation), `tasks.repo.server.ts` (all DB access), `tasks.store.svelte.ts` (browser state, optimistic updates), `search.ts` (fuzzy lookup), `due.ts`, `outline.ts` (tasks + subtasks as navigable lines, nesting rules), `ui/` |
-| Categories + filter | `features/categories/` | repo, store, `ui/CategoryFilter.svelte`, `ui/CategoryManager.svelte` |
+| Tasks, subtasks, ordering, trash | `features/tasks/` | `types.ts` (shapes + zod validation), `tasks.repo.server.ts` (all DB access), `tasks.store.svelte.ts` (browser state, optimistic updates), `search.ts` (fuzzy lookup), `due.ts` (due dates: stored as `properties.dueDate` "YYYY-MM-DD" + `dueTime` "HH:mm" in the user's timezone; typing formats; the instant via `dueInstant`), `outline.ts` (pure: the list as sections + lines, and what every command does to them; `Layout` = how a tab lays tasks out), `by-date.ts` (pure: the Upcoming tab's layout, sorted by due date), `properties.ts` (the registry of task properties, e.g. the note), `ui/` (`ui/details/` = the details pane) |
+| Categories | `features/categories/` | repo, store, `ui/CategoryManager.svelte` (settings), `ui/CategoryFilter.svelte` (not shown anywhere for now). In the list, each category is a section title (rendered by the tasks UI, which only sees `{ id, name }`) |
 | Importance notes | `features/importance/` | `engine.ts` (pure algorithm), `config.ts` (waking hours, thresholds), `importance.server.ts` (feeds tasks + calendar into the engine), store, `ui/ImportanceNote.svelte` |
 | Google Calendar | `features/calendar/` | `google.server.ts` (raw OAuth + API calls), `calendar.server.ts` (token storage, cache, `getBusyEvents`), `ui/CalendarSettings.svelte` |
 | Claude connector (MCP) | `features/claude/` | `mcp.server.ts` (endpoint), `tools.server.ts`, `prompts.server.ts`, `brief.server.ts` (the "get me started" instructions), `context.server.ts` (shared lookups/formatting), `link.ts`, `ui/` |
-| Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (keys and sequences like `>>` → command; add shortcuts here), `cursor.ts` (pure cursor movement and ranges), `vim.store.svelte.ts` (cursor, select mode, renaming, draft), `ui/VimKeys.svelte` (window key listener), `ui/VimStatus.svelte` (select-mode badge) |
+| Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (keys and sequences like `>>` → command; add shortcuts here), `cursor.ts` (pure cursor movement and ranges), `vim.store.svelte.ts` (where the cursor is: the list, the details pane or the tab bar; select mode, register, folds, renaming, draft), `folds.ts` (folds remembered per device in a cookie), `ui/VimKeys.svelte` (window key listener), `ui/VimStatus.svelte` (select / yanked badge) |
 | Trusted devices + write limits | `features/devices/` | `policy.ts` (the limits), `trust.server.ts` (cookie), `guard.server.ts` (`guard(event, action, count)`), `ui/` |
 
 Shared infrastructure is in `src/lib/core/`: `db.server.ts` (the one Mongo connection,
 `collection(name, setup)`), `settings.server.ts` (key/value store), `http.server.ts`
 (`readJson`, `notFound`), `api.ts` (browser fetch wrapper), `time.ts` (timezone-safe date
-helpers, pure), `notify.svelte.ts` + `ui/Toasts.svelte`, `clock.svelte.ts`.
+helpers, pure), `notify.svelte.ts` + `ui/Toasts.svelte`, `ui/Tabs.svelte` (a tab bar), `confirm.svelte.ts` + `ui/ConfirmDialog.svelte`
+(`await confirm({...})` → boolean; both rendered once in the root layout), `undo.svelte.ts`
+(the last 10 reversible steps: `remember(label, reverse)`, `notifyUndoable`, `undo()`),
+`clock.svelte.ts`.
 
 Design tokens and the shared classes (`.field`, `.button`, `.check`, `.label`, `.muted`) are
 in `src/app.css`. Environment variables are declared in `src/env.ts`.
 
 ### Wiring (the only places features meet)
 
-- `src/routes/+page.svelte`: creates the stores and passes importance notes into the task
-  list as a snippet (`note`), and the vim cursor as props
-  (`cursorId`, `renamingId`, `onpick`, `onrenamed`, `draft`, `draftDefaults`,
-  `ondraftdone`). `VimStore` gets the line ids from `taskLines()` and an `actions` map
-  (`indent` → `TasksStore.nest`, `outdent` → `unnest`). Actions receive the lines they
-  apply to (the selection in select mode, else the cursor line); a new task-changing
-  shortcut is a new action there. There is no add box: new tasks are created from the draft row that `o` /
-  `O` opens. The tasks UI does not import other features.
+- **Tabs** (`gt` / `gT`, click, or `gg` / `k` from the first line onto the tab bar, then
+  `h` / `l`, `j` back down; the tab is in the URL as `?tab=`): List, Upcoming
+  (sorted by due date) and Calendar (empty for now). Both lists are the same `TaskList`
+  and commands; only the `Layout` differs (`LIST_LAYOUT` in outline.ts, `DATE_LAYOUT` in
+  by-date.ts): how lines are built, where `o` and `p` put tasks, what folds under what,
+  and whether categories are titles or a prefix before the title ("Work: Report"). On
+  Upcoming a task's place is its due date: `o` copies the category and due date of the
+  task it opens next to, and `p` gives pasted tasks the due date of the task they go
+  under. On Calendar (`idle`), the cursor stays on the tab bar. The tab bar
+  is the list page's top row, with the nav icons (`src/routes/Nav.svelte`) on the right;
+  other pages get those icons from the layout's header.
+- `src/routes/+page.svelte`: creates the stores, builds the list with `layout.build(tasks,
+  categories, hiddenIds, foldedIds)` (the list: tasks without a category first, then one per
+  category, each a title line + its tasks) and passes it to `TaskList`, with importance
+  notes as a snippet (`note`) and the vim state as props (`cursorId`, `selectedIds`,
+  `hiddenIds`, `foldedIds`, `markerId`, `renamingId`, `draft`, plus callbacks). There is no add box:
+  `o` / `O` open a draft row; "#Name" there creates a category that takes the tasks below
+  it in that section.
+- **Folds** (`za`): a title folds its tasks, a task its subtasks. `VimStore` keeps the
+  folded ids (`folds` option: what can fold, what each line is under); `buildView` leaves
+  what is under a fold out of `lines` but keeps it in `sections`, so commands on a folded
+  line (`dd`, `y`, `x`, ...) still take everything in it. Moving the cursor to a folded-away
+  line (after `p`, `>>`, a new task) opens the folds over it. `+page.server.ts` reads the
+  `folds` cookie so the page renders folded.
+- **Undo** (`u`, and every toast's Undo button): every command records how to reverse
+  itself. A store method that is a user command (e.g. `TasksStore.create`, `rename`,
+  `setDone`, `nest`, `unnest`, `removeMany`) records its own; commands spanning several
+  stores record theirs in `list-commands.ts`. Reverses only use plain methods that record
+  nothing. The list page clears the steps when it opens and closes. A new command must
+  record its reverse too.
+- **Details pane** (`l` on a task or subtask, `h` back): `+page.svelte` splits into the list and
+  `TaskDetails` (title, then each property). `VimStore`'s `details` option says which
+  lines can open, what lines the pane has (`detailLines`) and what `dd` does there
+  (`clear`: empty that property); while it is open, only `j`/`k`/`i`/Enter/`dd`/`h`/`u`
+  act, in the pane (`za` waits too).
+- `src/routes/list-commands.ts`: what the vim commands do. `VimStore` only knows line ids;
+  its `actions` (`indent`, `outdent`, `delete`, `toggle` = Enter), `paste` and `group` (selection stays in
+  one section) come from here and use the pure plans in `outline.ts` plus the tasks and
+  categories stores. Actions receive the lines they apply to (the selection in select
+  mode, else the cursor line); a new task-changing shortcut is a new action here. Yanked
+  lines (`y`) are only hidden until `p` moves them; unpasted they come back after
+  `REGISTER_TIMEOUT_MS` (15 s). The tasks UI does not import other features.
 - `src/routes/settings/+page.svelte` + `+page.server.ts`: one section per feature.
 - `src/lib/features/claude/context.server.ts`: reads tasks, categories and importance.
 - `src/lib/features/importance/importance.server.ts`: reads calendar busy times.
@@ -57,8 +96,8 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 
 | Route | Purpose |
 | --- | --- |
-| `GET/POST /api/tasks`, `PATCH/DELETE /api/tasks/[id]`, `POST /api/tasks/[id]/restore`, `POST /api/tasks/reorder`, `POST /api/tasks/nest`, `POST /api/tasks/unnest` | tasks (nest = tasks become subtasks of another; unnest = the reverse) |
-| `GET/POST /api/categories`, `PATCH/DELETE /api/categories/[id]` | categories |
+| `GET/POST /api/tasks`, `PATCH/DELETE /api/tasks/[id]`, `POST /api/tasks/[id]/restore`, `POST /api/tasks/reorder`, `POST /api/tasks/nest`, `POST /api/tasks/unnest`, `POST /api/tasks/delete` (bulk), `POST /api/tasks/restore` (bulk), `POST /api/tasks/discard` (remove for good: undo of creating) | tasks (nest = tasks become subtasks of another; unnest = the reverse) |
+| `GET/POST /api/categories` (POST takes `after` + `taskIds` to insert and split a section), `PATCH/DELETE /api/categories/[id]` (`?tasks=delete` also trashes its tasks), `POST /api/categories/reorder`, `POST /api/categories/restore` (Undo) | categories |
 | `GET /api/importance?tz=` | importance report for all open tasks |
 | `GET /api/calendar/connect`, `GET /api/calendar/callback`, `POST /api/calendar/disconnect` | Google OAuth |
 | `POST /mcp/[secret]` | Claude connector |
@@ -80,6 +119,9 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   A new write endpoint without it bypasses the untrusted-device limits.
 - **Time**: never use `Date#getHours()` and friends on the server; use `core/time.ts` with an
   explicit timezone. Anything that renders "today/tomorrow" does so client-side from `Clock`.
+- **Due dates are calendar values, not instants**: `properties.dueDate` ("2026-11-20") and
+  `properties.dueTime` ("18:00" or null) are wall-clock in the user's timezone. Work out
+  the instant with `dueInstant(date, time, tz)` (no time = 23:59) where one is needed.
 - Keep pure logic (engine, search, time) free of imports from DB or network so it stays
   unit-testable; put tests next to the file as `*.test.ts`.
 - UI: light theme, no gradients, no icon library, Inter. Reuse the classes in `app.css`.
@@ -94,7 +136,27 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 4. If Claude should see it, add a tool in `features/claude/tools.server.ts`.
 5. New env vars go in `src/env.ts`, `.env.example` and `docs/01-keys-and-env.md`.
 
+## Adding a task property
+
+Task properties (shown in the details pane) live in `task.properties` and
+`subtask.properties`, and are declared once in `features/tasks/properties.ts`
+(`PROPERTIES`): label, `kind`, `for` (`['task']`, or `['task', 'subtask']`), zod schema,
+empty value, placeholder, `describe` (plain text, e.g. for Claude), and optionally
+`inList` (also shown at the end of the task's line), `start` (the details pane opens
+there), `text` (typed in a fixed format: parse/format/hint, as the due date and time),
+`alsoSet` (other properties that change along, saved and undone together) and
+`hiddenFromClaude`. Validation, storage (`$set properties.<key>`), the API, undo, the details pane,
+`>>`/`<<` (what both kinds have moves along) and Claude's view of a task all follow from
+that entry. A property of a new `kind` (date, ...) also needs an `Editor` (and, for
+`inList`, an `Inline`) in `tasks/ui/details/editors.ts`. No database migration: anything
+without the property reads as its empty value.
+
 ## Docs for the owner
 
 `docs/01-keys-and-env.md`, `docs/02-hosting.md`, `docs/03-connect-claude.md`. Keep them in
 sync when env vars, routes, limits or connector tools change.
+
+`docs/job-schema.md` is the contract for the `jobs` collection: an outside searcher (e.g. a
+Claude session finding internships) adds positions, and a Jobs tab (not built yet) will
+show them like tasks. The app must read what it describes and only write the fields it
+marks as yours; change the file first if the shape changes.

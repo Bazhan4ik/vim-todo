@@ -1,23 +1,83 @@
 // Browser state for vim-style navigation: which line the cursor is on, which lines are
-// selected (select mode, `v`), whether a title is being edited, and where a new task is
-// being opened. Knows nothing about tasks: the page gives it the line ids on screen and
-// the actions to run on lines, and passes `cursorId` / `selectedIds` / `renamingId` /
-// `draft` into the task list.
+// selected (select mode, `v`), which lines are yanked (`y`, waiting for `p`), which are
+// folded (`za`), whether a title is being edited, and where a new task is being opened.
+//
+// There are two panes, each with its own cursor: the list, and a details pane that `l`
+// opens for the cursor's line (and `h` closes). While the details are open, keys move
+// and edit there; the list cursor stays where it was. `gt` / `gT` ask the page to switch
+// tabs; the cursor stays on the same line if the new tab has it. With tabs, `k` on the
+// first line (or `gg` anywhere) puts the cursor on the tab bar, where `h` / `l` switch
+// tabs and `j` goes back down.
+//
+// Knows nothing about tasks: the page gives it the line ids of both panes and the
+// actions to run on lines, and passes the cursor state into its components.
 import { move, place, resolve, span, START, type Cursor } from './cursor';
-import type { ActionCommand, Command } from './keymap';
+import { REGISTER_TIMEOUT_MS, type ActionCommand, type Command } from './keymap';
 
 /**
  * Runs a command on `ids`, the lines it applies to in list order: the selected lines in
  * select mode, otherwise just the cursor's line. May resolve to the id of the line the
  * cursor should move to afterwards.
  */
-export type LinesAction = (ids: string[]) => Promise<string | null> | void;
+export type LinesAction = (ids: string[]) => Promise<string | null | void> | void;
 
 export interface VimOptions {
-	/** The ids of the lines on screen (tasks and their subtasks), in display order. */
+	/** The ids of the lines on screen (titles, tasks, subtasks), in display order. */
 	lines: () => string[];
+	/**
+	 * Lines with the same group can be selected together; in select mode the cursor
+	 * can't leave the group it started in. Groups must be runs of consecutive lines.
+	 * Without it, everything is one group.
+	 */
+	group?: (id: string) => string;
 	/** What each action command does. A command without an action does nothing. */
 	actions?: Partial<Record<ActionCommand, LinesAction>>;
+	/**
+	 * `p`: put the yanked lines `registerIds` below line `targetId` (the cursor's line,
+	 * null when the list is empty). May resolve to the line to put the cursor on, or to
+	 * `false` when they can't go there, which keeps them yanked.
+	 */
+	paste?: (registerIds: string[], targetId: string | null) => Promise<string | null | false | void> | void;
+	/** `u`: undo the last change. */
+	undo?: () => unknown;
+	/** The details pane. Without it, `l` and `h` do nothing. */
+	details?: DetailsOptions;
+	/** Folding (`za`). Without it, `za` does nothing. */
+	folds?: FoldOptions;
+	/**
+	 * `gt` / `gT` (or `h` / `l` on the tab bar): go to the next (1) or previous (-1) tab.
+	 * Call `resetModes` when the tab changes. Without it there is no tab bar to go to.
+	 */
+	switchTab?: (delta: 1 | -1) => void;
+	/** While true (a tab without a list), the cursor stays on the tab bar. */
+	idle?: () => boolean;
+}
+
+/**
+ * A folded line hides the lines under it; `lines` should then leave them out (see
+ * `foldedIds`). The cursor never stays hidden: folding takes it to the folded line,
+ * and moving it to a hidden line (e.g. after a paste) opens the folds over that line.
+ */
+export interface FoldOptions {
+	/** Whether line `id` can fold, i.e. has lines under it. */
+	canFold: (id: string) => boolean;
+	/** The line `id` is under (folding that one hides it), or null. Also asked for hidden lines. */
+	parent: (id: string) => string | null;
+	/** Folded from the start, e.g. as they were last time. */
+	initial?: readonly string[];
+	/** Called with all folded lines whenever folds change, e.g. to remember them. */
+	onchange?: (ids: string[]) => void;
+}
+
+export interface DetailsOptions {
+	/** Whether list line `id` has details, i.e. `l` on it opens them. */
+	canOpen: (id: string) => boolean;
+	/** The lines of the details pane of list line `openedId`, in display order. */
+	lines: (openedId: string) => string[];
+	/** Where the cursor starts when the details open; default the first line. */
+	start?: (openedId: string) => string;
+	/** `dd` on details line `line` of list line `openedId`: e.g. empty that property. */
+	clear?: (openedId: string, line: string) => unknown;
 }
 
 export class VimStore {
@@ -35,25 +95,83 @@ export class VimStore {
 		const lines = this.#options.lines();
 		return span(lines, resolve(lines, this.#anchor), this.cursorId);
 	});
+	/**
+	 * The lines yanked with `y`, in list order, until `p` pastes them, Esc drops them or
+	 * REGISTER_TIMEOUT_MS passes. What that means for the lines (e.g. hiding them) is up
+	 * to the page.
+	 */
+	register = $state<string[] | null>(null);
+	/** When the register empties by itself (ms since epoch), for a countdown. */
+	registerExpiresAt = $state<number | null>(null);
+	#registerTimer: ReturnType<typeof setTimeout> | undefined;
 	/** The line whose title is being edited inline, if any. */
 	renamingId = $state<string | null>(null);
 	/** Where a new task is being typed (`o` / `O`), relative to the line it was opened from. */
 	draft = $state<{ anchorId: string | null; side: 'above' | 'below' } | null>(null);
+	/** The folded lines (`za`), whose lines under them are off screen. */
+	foldedIds = $state<ReadonlySet<string>>(new Set());
+
+	#openedId = $state<string | null>(null);
+	#detailCursor = $state<Cursor>(START);
+	/**
+	 * The list line whose details are open; null when closed. Closes by itself if that
+	 * line goes away (deleted, yanked).
+	 */
+	openedId = $derived.by(() => {
+		const id = this.#openedId;
+		return id !== null && this.#options.details?.canOpen(id) ? id : null;
+	});
+	/** The details line the cursor is on, while the details are open. */
+	detailCursorId = $derived.by(() =>
+		this.openedId ? resolve(this.#options.details!.lines(this.openedId), this.#detailCursor) : null
+	);
+	/** The details line being edited, if any. */
+	detailEditingId = $state<string | null>(null);
+
+	#onTabs = $state(false);
+	/** The cursor is on the tab bar (the list cursor waits where it was). */
+	tabsFocused = $derived.by(() => this.#onTabs || !!this.#options.idle?.());
 
 	constructor(options: VimOptions) {
 		this.#options = options;
+		this.foldedIds = new Set(options.folds?.initial);
 	}
 
 	run(command: Command) {
+		if (command === 'next-tab' || command === 'previous-tab') {
+			return this.#options.switchTab?.(command === 'next-tab' ? 1 : -1);
+		}
+		if (command === 'to-tabs') return this.#toTabs();
+		if (this.tabsFocused) return this.#runOnTabs(command);
+		if (this.openedId) return this.#runInDetails(command);
 		switch (command) {
+			case 'right':
+				return this.#openDetails(this.cursorId);
+			case 'left':
+				return;
 			case 'down':
 				return this.#move(1);
 			case 'up':
+				// Above the first line: the tab bar (not in select mode, which stays in the list).
+				if (this.#options.switchTab && !this.selecting && this.#atTop()) {
+					this.#onTabs = true;
+					return;
+				}
 				return this.#move(-1);
 			case 'select':
 				return this.selecting ? this.stopSelecting() : this.#startSelecting();
 			case 'cancel':
-				return this.stopSelecting();
+				// Esc backs out one step: first the selection, then the register.
+				if (this.selecting) return this.stopSelecting();
+				return this.#setRegister(null);
+			case 'yank':
+				return this.#yank();
+			case 'paste':
+				return this.#paste();
+			case 'undo':
+				this.stopSelecting();
+				this.#options.undo?.();
+				return;
 			case 'edit':
 				this.stopSelecting();
 				this.draft = null;
@@ -63,18 +181,61 @@ export class VimStore {
 				return this.#open('below');
 			case 'open-above':
 				return this.#open('above');
+			case 'fold':
+				return this.#fold();
 			default:
 				return this.#act(command);
 		}
 	}
 
-	/** Moves the cursor to a line the user clicked. */
+	/**
+	 * Moves the cursor to a list line the user clicked. While details are open, clicking
+	 * another line that has details shows those instead; any other line closes them.
+	 */
 	pick(id: string) {
+		this.#onTabs = false;
+		this.#reveal(id);
 		this.#cursor = place(this.#options.lines(), id);
+		if (!this.openedId) return;
+		if (this.#options.details?.canOpen(id)) this.#openDetails(id);
+		else this.closeDetails();
+	}
+
+	/** Moves the details cursor to a line the user clicked. */
+	pickDetail(id: string) {
+		if (this.openedId) this.#detailCursor = place(this.#options.details!.lines(this.openedId), id);
+	}
+
+	/** Starts editing a details line (`i`, Enter, or a click). */
+	editDetail(id: string) {
+		this.pickDetail(id);
+		this.detailEditingId = id;
+	}
+
+	stopEditingDetail() {
+		this.detailEditingId = null;
+	}
+
+	closeDetails() {
+		this.#openedId = null;
+		this.detailEditingId = null;
 	}
 
 	stopSelecting() {
 		this.#anchor = null;
+	}
+
+	/** Ends select mode, renaming, the draft and the details; e.g. when switching tabs. The register stays. */
+	resetModes() {
+		this.stopSelecting();
+		this.renamingId = null;
+		this.draft = null;
+		this.closeDetails();
+	}
+
+	/** Opens a folded line (e.g. clicking the "Hiding …" under it). */
+	unfold(id: string) {
+		this.#setFolds([id], false);
 	}
 
 	stopRenaming() {
@@ -87,6 +248,83 @@ export class VimStore {
 		if (createdId) this.pick(createdId);
 	}
 
+	/** `l` from the list: the cursor moves into the details of line `id`, if it has any. */
+	#openDetails(id: string | null) {
+		const details = this.#options.details;
+		if (!id || !details?.canOpen(id)) return;
+		this.stopSelecting();
+		this.renamingId = null;
+		this.draft = null;
+		this.detailEditingId = null;
+		this.#openedId = id;
+		const lines = details.lines(id);
+		this.#detailCursor = place(lines, details.start?.(id) ?? lines[0]);
+	}
+
+	/**
+	 * Keys while the details are open: move, edit, clear (`dd`), go back, undo.
+	 * Everything else is a list command and waits until the details are closed.
+	 */
+	#runInDetails(command: Command) {
+		const lines = this.#options.details!.lines(this.openedId!);
+		switch (command) {
+			case 'down':
+			case 'up':
+				this.#detailCursor = move(lines, this.#detailCursor, command === 'down' ? 1 : -1);
+				return;
+			case 'edit':
+			case 'toggle':
+				if (this.detailCursorId) this.editDetail(this.detailCursorId);
+				return;
+			case 'delete':
+				if (this.detailCursorId) this.#options.details!.clear?.(this.openedId!, this.detailCursorId);
+				return;
+			case 'left':
+				return this.closeDetails();
+			case 'undo':
+				this.#options.undo?.();
+				return;
+		}
+	}
+
+	/**
+	 * Keys on the tab bar: `h` / `l` switch tabs (the cursor stays here to keep going),
+	 * `j` goes to the first line, `u` undoes, Esc puts yanked lines back. Nothing else.
+	 */
+	#runOnTabs(command: Command) {
+		switch (command) {
+			case 'left':
+			case 'right':
+				this.#onTabs = true;
+				this.#options.switchTab?.(command === 'right' ? 1 : -1);
+				return;
+			case 'down': {
+				if (this.#options.idle?.()) return;
+				this.#onTabs = false;
+				const lines = this.#options.lines();
+				if (lines.length) this.#cursor = place(lines, lines[0]);
+				return;
+			}
+			case 'undo':
+				this.#options.undo?.();
+				return;
+			case 'cancel':
+				return this.#setRegister(null);
+		}
+	}
+
+	/** `gg`: straight to the tab bar, from the list or the details (select mode ends). */
+	#toTabs() {
+		if (!this.#options.switchTab) return;
+		this.resetModes();
+		this.#onTabs = true;
+	}
+
+	#atTop(): boolean {
+		const lines = this.#options.lines();
+		return lines.length === 0 || this.cursorId === lines[0];
+	}
+
 	#startSelecting() {
 		if (this.cursorId) this.#anchor = place(this.#options.lines(), this.cursorId);
 	}
@@ -97,17 +335,110 @@ export class VimStore {
 		this.draft = { anchorId: this.cursorId, side };
 	}
 
-	#move(delta: number) {
-		this.#cursor = move(this.#options.lines(), this.#cursor, delta);
+	#targets(): string[] {
+		return this.selecting ? this.selectedIds : this.cursorId ? [this.cursorId] : [];
 	}
 
-	/** Runs an action on the selection (leaving select mode, like vim) or the cursor's line. */
+	#yank() {
+		const ids = this.#targets();
+		this.stopSelecting();
+		if (ids.length) this.#setRegister(ids);
+	}
+
+	/** Fills or empties the register; a filled one empties itself after the timeout. */
+	#setRegister(ids: string[] | null) {
+		clearTimeout(this.#registerTimer);
+		this.register = ids;
+		this.registerExpiresAt = ids ? Date.now() + REGISTER_TIMEOUT_MS : null;
+		if (ids) this.#registerTimer = setTimeout(() => this.#setRegister(null), REGISTER_TIMEOUT_MS);
+	}
+
+	async #paste() {
+		const register = this.register;
+		if (!register || !this.#options.paste) return;
+		this.stopSelecting();
+		// Stop the countdown now: the paste is happening.
+		clearTimeout(this.#registerTimer);
+		const next = await this.#options.paste(register, this.cursorId);
+		if (next === false) {
+			if (this.register === register) this.#setRegister(register);
+			return;
+		}
+		this.#setRegister(null);
+		if (next) this.pick(next);
+	}
+
+	/**
+	 * `za`: folds the cursor's line, or opens it if folded. On a line that can't fold, it
+	 * folds the line it is under (a subtask's task), like vim closes the fold the cursor
+	 * is in, and the cursor goes there. In select mode it applies to every selected line
+	 * that can fold: they all open if they were all folded, else they all fold.
+	 */
+	#fold() {
+		const folds = this.#options.folds;
+		const cursorId = this.cursorId;
+		if (!folds || !cursorId) return;
+		if (this.selecting) {
+			const ids = this.selectedIds.filter((id) => folds.canFold(id));
+			this.stopSelecting();
+			this.#setFolds(ids, !ids.every((id) => this.foldedIds.has(id)));
+		} else {
+			const id = folds.canFold(cursorId) ? cursorId : folds.parent(cursorId);
+			if (!id || !folds.canFold(id)) return;
+			this.#setFolds([id], !this.foldedIds.has(id));
+		}
+		// The cursor's line may have folded away: it goes to the line it is under.
+		const lines = this.#options.lines();
+		let at: string | null = cursorId;
+		while (at && !lines.includes(at)) at = folds.parent(at);
+		if (at) this.#cursor = place(lines, at);
+	}
+
+	/** Opens the folds that hide line `id`, so the cursor can go there (vim's `zv`). */
+	#reveal(id: string) {
+		const folds = this.#options.folds;
+		if (!folds) return;
+		const over: string[] = [];
+		for (let at = folds.parent(id); at; at = folds.parent(at)) if (this.foldedIds.has(at)) over.push(at);
+		if (over.length) this.#setFolds(over, false);
+	}
+
+	#setFolds(ids: string[], folded: boolean) {
+		if (ids.length === 0) return;
+		const next = new Set(this.foldedIds);
+		for (const id of ids) {
+			if (folded) next.add(id);
+			else next.delete(id);
+		}
+		this.foldedIds = next;
+		this.#options.folds?.onchange?.([...next]);
+	}
+
+	#move(delta: number) {
+		this.#cursor = move(this.#movableLines(), this.#cursor, delta);
+	}
+
+	/** All lines, or in select mode just those in the anchor's group. */
+	#movableLines(): string[] {
+		const lines = this.#options.lines();
+		const group = this.#options.group;
+		const anchorId = this.#anchor && resolve(lines, this.#anchor);
+		if (!group || !anchorId) return lines;
+		const key = group(anchorId);
+		return lines.filter((id) => group(id) === key);
+	}
+
+	/**
+	 * Runs an action on the selection or the cursor's line. Select mode ends when the
+	 * action finishes (like vim), so the selection stays visible while e.g. a
+	 * confirmation is open.
+	 */
 	async #act(command: ActionCommand) {
 		const action = this.#options.actions?.[command];
-		const ids = this.selecting ? this.selectedIds : this.cursorId ? [this.cursorId] : [];
-		this.stopSelecting();
-		if (!action || ids.length === 0) return;
+		const ids = this.#targets();
+		if (!action || ids.length === 0) return this.stopSelecting();
 		const next = await action(ids);
+		this.stopSelecting();
 		if (next) this.pick(next);
 	}
 }

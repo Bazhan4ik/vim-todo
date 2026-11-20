@@ -3,6 +3,7 @@ node_modules
 # Output
 /.svelte-kit
 /build
+/.vercel
 
 # OS
 .DS_Store

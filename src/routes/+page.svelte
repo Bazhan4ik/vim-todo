@@ -1,21 +1,42 @@
 <script lang="ts">
-	// The main list. This file is the composition point: it creates the stores and
-	// wires features together (importance notes are passed into the task list as a
-	// snippet; the vim cursor through cursorId/renamingId). Feature logic lives in src/lib/features/*.
+	// The main page. This file is the composition point: it creates the stores and wires
+	// features together. Tabs (`gt` / `gT`): the list, the tasks by due date (Upcoming),
+	// and a calendar (empty for now); the two lists differ only in their layout (see
+	// `Layout` in outline.ts). Importance notes go into the task list as a snippet; the
+	// vim cursor through cursorId/selectedIds/renamingId/draft; what each vim command
+	// does to tasks and categories is in ./list-commands.ts; folds (`za`) are kept in vim
+	// and remembered in a cookie (vim/folds.ts). Feature logic lives in
+	// src/lib/features/*.
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { Clock } from '#lib/core/clock.svelte.ts';
+	import { clearUndo, undo } from '#lib/core/undo.svelte.ts';
 	import { MINUTE } from '#lib/core/time.ts';
+	import Tabs from '#lib/core/ui/Tabs.svelte';
 	import { CategoriesStore } from '#lib/features/categories/categories.store.svelte.ts';
-	import CategoryFilter from '#lib/features/categories/ui/CategoryFilter.svelte';
 	import DeviceBanner from '#lib/features/devices/ui/DeviceBanner.svelte';
 	import { ImportanceStore } from '#lib/features/importance/importance.store.svelte.ts';
 	import ImportanceNote from '#lib/features/importance/ui/ImportanceNote.svelte';
-	import { indentPlan, outdentPlan, taskLines } from '#lib/features/tasks/outline.ts';
+	import { DATE_LAYOUT } from '#lib/features/tasks/by-date.ts';
+	import {
+		buildView,
+		LIST_LAYOUT,
+		registerFrom,
+		registerLines,
+		sectionKey,
+		type View
+	} from '#lib/features/tasks/outline.ts';
+	import { detailLines, detailStart, type PropertyKey } from '#lib/features/tasks/properties.ts';
 	import { TasksStore } from '#lib/features/tasks/tasks.store.svelte.ts';
+	import TaskDetails from '#lib/features/tasks/ui/details/TaskDetails.svelte';
 	import TaskList from '#lib/features/tasks/ui/TaskList.svelte';
+	import { rememberFolds } from '#lib/features/vim/folds.ts';
 	import { VimStore } from '#lib/features/vim/vim.store.svelte.ts';
 	import VimKeys from '#lib/features/vim/ui/VimKeys.svelte';
 	import VimStatus from '#lib/features/vim/ui/VimStatus.svelte';
+	import { addSection, listActions, listPaste, renameSection } from './list-commands';
+	import Nav from './Nav.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -27,46 +48,101 @@
 	const importance = new ImportanceStore();
 	const clock = new Clock();
 
-	const VIEW_KEY = 'control-panel.view';
-	let categoryId = $state<string | null>(null);
-	let hideDone = $state(false);
+	const TABS = [
+		{ id: 'list', label: 'List' },
+		{ id: 'upcoming', label: 'Upcoming' },
+		{ id: 'calendar', label: 'Calendar' }
+	] as const;
+	type Tab = (typeof TABS)[number]['id'];
 
-	const visible = $derived(
-		tasks.tasks.filter(
-			(t) => (categoryId === null || t.categoryId === categoryId) && !(hideDone && t.done)
-		)
-	);
-	const lines = $derived(taskLines(visible));
-	const vim = new VimStore({
-		lines: () => lines.map((l) => l.id),
-		actions: {
-			// >>: the tasks go into the task above the topmost one.
-			indent: (ids) => {
-				const plan = indentPlan(visible, ids);
-				return plan ? tasks.nest(plan.ids, plan.parentId) : undefined;
-			},
-			// <<: the subtasks become tasks again, below their parents.
-			outdent: async (ids) => {
-				let first: string | null = null;
-				for (const { parentId, subtaskIds } of outdentPlan(lines, ids)) {
-					const created = await tasks.unnest(parentId, subtaskIds);
-					first ??= created;
-				}
-				return first;
+	// The tab is in the URL (?tab=upcoming) so a reload stays on it.
+	const asked = page.url.searchParams.get('tab');
+	let tab = $state<Tab>(TABS.find((t) => t.id === asked)?.id ?? 'list');
+	// The calendar shows no list; the list's layout stays underneath so the cursor keeps its place.
+	const layout = $derived(tab === 'upcoming' ? DATE_LAYOUT : LIST_LAYOUT);
+
+	function setTab(next: Tab) {
+		if (next === tab) return;
+		vim.resetModes();
+		tab = next;
+		void goto(next === 'list' ? '/' : `/?tab=${next}`, { shallow: true, replace: true });
+	}
+
+	function switchTab(delta: 1 | -1) {
+		const index = TABS.findIndex((t) => t.id === tab);
+		setTab(TABS[(index + delta + TABS.length) % TABS.length].id);
+	}
+
+	// The list as sections and lines (see outline.ts). `fullView` has everything, laid out
+	// as the list; `view` is what is on screen in the current tab's layout, minus what is
+	// yanked (`y`, out of view until `p` pastes it) and what is folded.
+	const fullView = $derived(buildView(tasks.tasks, categories.categories));
+	const context = { tasks, categories, view: () => view, fullView: () => fullView, layout: () => layout };
+
+	// The deriveds below read `vim` and vim's callbacks read them, hence the annotations.
+	// svelte-ignore state_referenced_locally
+	const vim: VimStore = new VimStore({
+		lines: (): string[] => view.lines.map((l) => l.id),
+		// Selecting stays within one section.
+		group: (id) => {
+			const line = view.lines.find((l) => l.id === id);
+			return line ? sectionKey(line) : '';
+		},
+		actions: listActions(context),
+		paste: listPaste(context),
+		undo: () => undo(),
+		// `l` on a task or subtask opens its details: the title, then each property.
+		details: {
+			canOpen: (id) => detailOwner(id) !== null,
+			lines: (id) => detailLines(detailOwner(id) ?? 'task'),
+			start: (id) => detailStart(detailOwner(id) ?? 'task'),
+			// dd: empty the property under the cursor (the title can't be emptied).
+			clear: (id, line) => {
+				const target = view.lines.find((l) => l.id === id);
+				if (line !== 'title' && target?.taskId) tasks.clearProperty(target.taskId, target.subtaskId, line as PropertyKey);
 			}
-		}
+		},
+		// za: a title folds its tasks, a task its subtasks. Remembered on this device,
+		// without what no longer exists.
+		folds: {
+			canFold: (id) => view.foldable.has(id),
+			parent: (id) => {
+				const line = fullView.lines.find((l) => l.id === id);
+				return line ? layout.foldParent(line) : null;
+			},
+			initial: data.folded,
+			onchange: (ids) => rememberFolds(ids.filter((id) => fullView.lines.some((l) => l.id === id)))
+		},
+		switchTab,
+		idle: () => tab === 'calendar'
 	});
+
+	/** Whose details a list line opens: a task's, a subtask's, or none (a title). */
+	function detailOwner(id: string): 'task' | 'subtask' | null {
+		const kind = view.lines.find((l) => l.id === id)?.kind;
+		return kind === 'task' || kind === 'subtask' ? kind : null;
+	}
+
+	// What the details pane shows: the task, and the subtask if it's one of its subtasks.
+	const detail = $derived.by(() => {
+		const line = vim.openedId ? view.lines.find((l) => l.id === vim.openedId) : null;
+		const task = line?.taskId ? tasks.get(line.taskId) : null;
+		return line && task ? { task, subtaskId: line.subtaskId } : null;
+	});
+
+	const register = $derived(vim.register ? registerFrom(fullView.lines, vim.register) : null);
+	const hiddenIds = $derived(register ? registerLines(fullView.lines, register) : new Set<string>());
+	const view: View = $derived(layout.build(tasks.tasks, categories.categories, hiddenIds, vim.foldedIds));
+	// The blue line: where `p` would put the register.
+	const markerId = $derived(register ? (layout.pastePlan(view, register, vim.cursorId)?.markerId ?? null) : null);
 	const selectedIds = $derived(new Set(vim.selectedIds));
-	const open = $derived(tasks.tasks.filter((t) => !t.done));
-	const openCounts = $derived.by(() => {
-		const counts: Record<string, number> = {};
-		for (const t of open) if (t.categoryId) counts[t.categoryId] = (counts[t.categoryId] ?? 0) + 1;
-		return counts;
-	});
+	const draft = $derived(vim.draft ? layout.draftSlot(view, vim.draft.anchorId, vim.draft.side) : null);
 
 	// Recompute importance whenever something that affects deadlines changes.
 	const deadlineSignature = $derived(
-		tasks.tasks.map((t) => `${t.id}:${t.done}:${t.dueAt}:${t.estimateMinutes}`).join('|')
+		tasks.tasks
+			.map((t) => `${t.id}:${t.done}:${t.properties.dueDate}:${t.properties.dueTime}:${t.estimateMinutes}`)
+			.join('|')
 	);
 	$effect(() => {
 		void deadlineSignature;
@@ -74,14 +150,8 @@
 	});
 
 	onMount(() => {
-		try {
-			const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
-			if (categories.categories.some((c) => c.id === saved.categoryId)) categoryId = saved.categoryId;
-			hideDone = saved.hideDone === true;
-		} catch {
-			// ignore a corrupt saved view
-		}
-
+		// Undo steps refer to this page's stores; never keep steps from another visit.
+		clearUndo();
 		const stopClock = clock.start();
 		const timer = setInterval(() => importance.refresh(), 5 * MINUTE);
 		// Pick up changes made elsewhere (another device, or Claude) when returning to the tab.
@@ -92,71 +162,125 @@
 		};
 		document.addEventListener('visibilitychange', onVisible);
 		return () => {
+			clearUndo();
 			stopClock();
 			clearInterval(timer);
 			document.removeEventListener('visibilitychange', onVisible);
 		};
 	});
-
-	function saveView() {
-		localStorage.setItem(VIEW_KEY, JSON.stringify({ categoryId, hideDone }));
-	}
 </script>
 
-<svelte:head><title>Tasks</title></svelte:head>
+<svelte:head><title>Todo</title></svelte:head>
 
-<DeviceBanner device={data.device} />
 <VimKeys {vim} />
 <VimStatus {vim} />
 
-<div class="toolbar">
-	<CategoryFilter
-		categories={categories.categories}
-		counts={openCounts}
-		total={open.length}
-		bind:selected={() => categoryId, (value) => ((categoryId = value), saveView())}
+<!-- In place of the layout's header: the tabs, then the nav. -->
+<header class="top">
+	<Tabs
+		tabs={TABS}
+		active={tab}
+		onselect={setTab}
+		focused={vim.tabsFocused}
+		hint="gt / gT to switch tabs, or gg (or k from the top line), then h / l"
 	/>
-	<label class="hide-done">
-		<input
-			type="checkbox"
-			class="check small"
-			bind:checked={() => hideDone, (value) => ((hideDone = value), saveView())}
-		/>
-		Hide done
-	</label>
-</div>
+	<Nav />
+</header>
+<DeviceBanner device={data.device} />
 
-<TaskList
-	tasks={visible}
-	store={tasks}
-	categories={categories.categories}
-	now={clock.now}
-	tz={clock.tz}
-	cursorId={vim.cursorId}
-	{selectedIds}
-	renamingId={vim.renamingId}
-	onpick={(id) => vim.pick(id)}
-	onrenamed={() => vim.stopRenaming()}
-	draft={vim.draft}
-	draftDefaults={{ categoryId }}
-	ondraftdone={(task) => vim.stopDraft(task?.id ?? null)}
->
-	{#snippet empty()}
-		<p class="empty">Nothing here yet. Press <kbd>o</kbd> to add a task.</p>
-	{/snippet}
-	{#snippet note(task)}
-		<ImportanceNote importance={importance.for(task.id)} />
-	{/snippet}
-</TaskList>
+{#if tab === 'calendar'}
+	<!-- The calendar: empty for now. -->
+{:else}
+	<!-- With a task's details open (`l`), the page splits: the list on the left, the details on the right. -->
+	<div class="split" class:open={detail}>
+		<div class="list-pane">
+			<TaskList
+				sections={view.sections}
+				store={tasks}
+				now={clock.now}
+				tz={clock.tz}
+				cursorId={vim.tabsFocused ? null : vim.cursorId}
+				{selectedIds}
+				{hiddenIds}
+				foldedIds={view.folded}
+				{markerId}
+				renamingId={vim.renamingId}
+				onpick={(id) => vim.pick(id)}
+				onunfold={(id) => vim.unfold(id)}
+				onrenamed={() => vim.stopRenaming()}
+				onrenamesection={renameSection(context)}
+				{draft}
+				onaddsection={layout.titles ? addSection(context) : undefined}
+				ondraftdone={(id) => vim.stopDraft(id)}
+				prefix={layout.titles ? undefined : (task) => categories.name(task.categoryId)}
+			>
+				{#snippet empty()}
+					<p class="empty">
+						Nothing here yet. Press <kbd>o</kbd> to add a task{#if layout.titles}, or type
+					<kbd>#Name</kbd> in it for a category{/if}.
+					</p>
+				{/snippet}
+				{#snippet note(task)}
+					<ImportanceNote importance={importance.for(task.id)} />
+				{/snippet}
+			</TaskList>
+		</div>
+		{#if detail}
+			<div class="detail-pane">
+				<TaskDetails
+					task={detail.task}
+					subtaskId={detail.subtaskId}
+					store={tasks}
+					cursorId={vim.detailCursorId}
+					editingId={vim.detailEditingId}
+					onpick={(line) => vim.pickDetail(line)}
+					onedit={(line) => vim.editDetail(line)}
+					ondone={() => vim.stopEditingDetail()}
+				/>
+			</div>
+		{/if}
+	</div>
+{/if}
 
 <style>
-	.toolbar {
+	.top {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		flex-wrap: wrap;
-		gap: 10px;
-		margin: 0 0 12px;
+		gap: 12px;
+		margin-bottom: 22px;
+	}
+	.split.open {
+		display: grid;
+		grid-template-columns: minmax(0, 720px) minmax(0, 440px);
+		justify-content: center;
+		gap: 40px;
+	}
+	/* The page (header included) widens to fit both. */
+	:global(.page:has(.split.open)) {
+		max-width: 1240px;
+	}
+	.detail-pane {
+		position: sticky;
+		top: 24px;
+		align-self: start;
+		max-height: calc(100vh - 48px);
+		overflow-y: auto;
+		padding-left: 28px;
+		border-left: 1px solid var(--border);
+	}
+	/* No room for both: the details take the screen until h. */
+	@media (max-width: 900px) {
+		.split.open {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.split.open .list-pane {
+			display: none;
+		}
+		.detail-pane {
+			padding-left: 0;
+			border-left: 0;
+		}
 	}
 	.empty {
 		padding: 40px 0;
@@ -170,13 +294,5 @@
 		font: inherit;
 		font-size: 12px;
 		color: var(--text-2);
-	}
-	.hide-done {
-		display: flex;
-		align-items: center;
-		gap: 7px;
-		font-size: 13px;
-		color: var(--text-2);
-		cursor: pointer;
 	}
 </style>

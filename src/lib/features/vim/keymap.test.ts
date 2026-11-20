@@ -13,13 +13,22 @@ describe('match', () => {
 	});
 
 	it('ignores unbound keys', () => {
-		expect(match([], 'z')).toEqual({ command: null, pending: [] });
+		expect(match([], 'q')).toEqual({ command: null, pending: [] });
 	});
 
 	it('drops a broken sequence and tries the key on its own', () => {
 		expect(match(['>'], 'j')).toEqual({ command: 'down', pending: [] });
 		expect(match(['>'], '<')).toEqual({ command: null, pending: ['<'] });
-		expect(match(['>'], 'z')).toEqual({ command: null, pending: [] });
+		expect(match(['>'], 'q')).toEqual({ command: null, pending: [] });
+		// "z" starts "za"; "zj" is not a sequence, but "j" still moves.
+		expect(match(['z'], 'j')).toEqual({ command: 'down', pending: [] });
+		expect(match(['z'], 'a')).toEqual({ command: 'fold', pending: [] });
+	});
+
+	it('tells gt from gT and gg', () => {
+		expect(match(['g'], 't')).toEqual({ command: 'next-tab', pending: [] });
+		expect(match(['g'], 'T')).toEqual({ command: 'previous-tab', pending: [] });
+		expect(match(['g'], 'g')).toEqual({ command: 'to-tabs', pending: [] });
 	});
 
 	it('treats named keys as one key', () => {

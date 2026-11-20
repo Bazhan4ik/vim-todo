@@ -3,7 +3,7 @@
 @import '@fontsource-variable/inter';
 
 :root {
-	--bg: #f5f5f4;
+	--bg: #ffffff;
 	--surface: #ffffff;
 	--border: #e5e5e3;
 	--border-strong: #cdcdca;
@@ -11,8 +11,10 @@
 	--text-2: #5c6269;
 	--text-3: #a1a5aa;
 	--hover: #f0f0ee;
-	--cursor-row: #f8f8f6;
-	--selected-row: #ededea;
+	--cursor-row: #f3f3f2;
+	--selected-row: #e6e6e4;
+	/* Where a paste will land. */
+	--marker: #2f6fed;
 	--danger: #b3261e;
 	--warn: #8a5a00;
 	--radius: 8px;

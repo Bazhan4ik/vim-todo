@@ -1,25 +1,25 @@
 <script lang="ts">
 	import '../app.css';
 	import { page } from '$app/state';
+	import ConfirmDialog from '#lib/core/ui/ConfirmDialog.svelte';
 	import Toasts from '#lib/core/ui/Toasts.svelte';
+	import Nav from './Nav.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 </script>
 
 <div class="page">
-	<header>
-		<a class="brand" href="/">Tasks</a>
-		<nav>
-			<a href="/" aria-current={page.url.pathname === '/' ? 'page' : undefined}>List</a>
-			<a href="/settings" aria-current={page.url.pathname === '/settings' ? 'page' : undefined}>Settings</a>
-		</nav>
-	</header>
+	<!-- The list page has its own top row: its tabs, then the nav. -->
+	{#if page.url.pathname !== '/'}
+		<header><Nav /></header>
+	{/if}
 	<main>
 		{@render children()}
 	</main>
 </div>
 <Toasts />
+<ConfirmDialog />
 
 <style>
 	.page {
@@ -29,33 +29,7 @@
 	}
 	header {
 		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
+		justify-content: flex-end;
 		margin-bottom: 22px;
-	}
-	.brand {
-		font-size: 20px;
-		font-weight: 650;
-		letter-spacing: -0.01em;
-		text-decoration: none;
-	}
-	nav {
-		display: flex;
-		gap: 4px;
-	}
-	nav a {
-		padding: 4px 10px;
-		border-radius: 6px;
-		font-size: 13px;
-		color: var(--text-2);
-		text-decoration: none;
-	}
-	nav a:hover {
-		background: var(--hover);
-		color: var(--text);
-	}
-	nav a[aria-current='page'] {
-		color: var(--text);
-		font-weight: 500;
 	}
 </style>

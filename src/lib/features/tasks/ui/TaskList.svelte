@@ -1,94 +1,114 @@
 <script lang="ts">
-	// The draggable list. Other features plug into each row through the `note`
-	// snippet, and can drive a keyboard cursor through `cursorId` /
-	// `renamingId` / `draft`, so this component knows nothing about importance, Claude
-	// or vim.
+	// The task list, as sections: tasks without a category first (no title), then each
+	// category's title followed by its tasks (see `buildView`). Other features plug in
+	// through the `note` snippet and can drive a keyboard cursor through `cursorId` /
+	// `selectedIds` / `renamingId` / `draft` (and folds through `foldedIds`), so this
+	// component knows nothing about importance, Claude, categories or vim.
 	import type { Snippet } from 'svelte';
-	import { dragHandleZone, type DndEvent } from 'svelte-dnd-action';
+	import { formatDateLong } from '../due';
+	import { countLabel, sectionName, type Section, type Slot } from '../outline';
 	import type { TasksStore } from '../tasks.store.svelte';
-	import { taskOf } from '../outline';
-	import type { Task, TaskCreate } from '../types';
+	import type { Task } from '../types';
 	import DraftRow from './DraftRow.svelte';
+	import RenameInput from './RenameInput.svelte';
 	import TaskRow from './TaskRow.svelte';
 
 	let {
-		tasks,
+		sections,
 		store,
-		categories,
 		now,
 		tz,
 		note,
+		prefix,
 		cursorId = null,
 		selectedIds,
+		hiddenIds,
+		foldedIds,
+		markerId = null,
 		renamingId = null,
 		onpick,
+		onunfold,
 		onrenamed,
+		onrenamesection,
 		draft = null,
-		draftDefaults,
+		onaddsection,
 		ondraftdone,
 		empty
 	}: {
-		/** The tasks to show, already filtered, in display order. */
-		tasks: Task[];
+		/** What to show, from `buildView` (already without hidden tasks and titles). */
+		sections: Section[];
 		store: TasksStore;
-		categories: { id: string; name: string }[];
 		now: number | null;
 		tz: string;
 		/** Rendered under a task's title (e.g. the importance note). */
 		note?: Snippet<[Task]>;
-		/**
-		 * The focused line, a task or subtask id (slightly highlighted and kept scrolled
-		 * into view). See `taskLines` for the order of lines.
-		 */
+		/** Shown before a task's title, e.g. its category on a list without category titles. */
+		prefix?: (task: Task) => string | null;
+		/** The focused line: a title, task or subtask id (highlighted, kept in view). */
 		cursorId?: string | null;
-		/** Lines (task or subtask ids) shown as selected. */
+		/** Lines shown as selected. */
 		selectedIds?: ReadonlySet<string>;
+		/** Subtask ids not to show (hidden tasks and titles are already left out of `sections`). */
+		hiddenIds?: ReadonlySet<string>;
+		/**
+		 * Folded titles and tasks: a folded title shows none of its tasks (except while a
+		 * new task is being added to it), a folded task only its own line. Each says how
+		 * many tasks it hides.
+		 */
+		foldedIds?: ReadonlySet<string>;
+		/**
+		 * Draw a marker line below this line: below the whole task (with its subtasks) for
+		 * a task id, below the subtask or the title otherwise. E.g. where a paste will go.
+		 */
+		markerId?: string | null;
 		/** The line whose title is an input, with the text selected. */
 		renamingId?: string | null;
-		/** Called with the line (task or subtask id) the user clicked. */
+		/** Called with the line (title, task or subtask id) the user clicked. */
 		onpick?: (id: string) => void;
+		/** Called when the "Hiding …" under a folded line is clicked. */
+		onunfold?: (id: string) => void;
 		/** Called when inline title editing ends (saved or cancelled). */
 		onrenamed?: () => void;
+		/** Saves a section title edited inline. */
+		onrenamesection?: (id: string, name: string) => void;
+		/** Show a placeholder row for a new task here (see `draftSlot`). */
+		draft?: Slot | null;
 		/**
-		 * Show a placeholder row for a new task next to the task of line `anchorId` (or at
-		 * the top when the anchor is null or not on screen).
+		 * A draft typed as "#Name" adds a section (category) there instead of a task.
+		 * Resolves to its id, or null if that failed. Without it, "#..." is a normal task.
 		 */
-		draft?: { anchorId: string | null; side: 'above' | 'below' } | null;
-		/** Extra fields for tasks created from the draft (e.g. the active category). */
-		draftDefaults?: Omit<TaskCreate, 'title'>;
-		/** Called when the draft is saved (with the new task) or cancelled (null). */
-		ondraftdone?: (task: Task | null) => void;
-		/** Shown instead of the list when there are no tasks and no draft. */
+		onaddsection?: (name: string, slot: Slot) => Promise<string | null>;
+		/** Called when the draft is saved (with the new line's id) or cancelled (null). */
+		ondraftdone?: (lineId: string | null) => void;
+		/** Shown instead of the list when there is nothing at all and no draft. */
 		empty?: Snippet;
 	} = $props();
 
-	// While a drag is in progress the library owns the order.
-	let dragOrder = $state<Task[] | null>(null);
-	const items = $derived(dragOrder ?? tasks);
+	const nothing = $derived(sections.every((s) => s.id === null && s.tasks.length === 0));
 
-	function consider(event: CustomEvent<DndEvent<Task>>) {
-		dragOrder = event.detail.items;
+	async function saveDraft(slot: Slot, title: string): Promise<string | null> {
+		const name = sectionName(title);
+		if (name !== null && onaddsection) return name ? onaddsection(name, slot) : null;
+		const task = await store.create({
+			title,
+			categoryId: slot.sectionId,
+			...slot.fields,
+			...(slot.position && { position: slot.position })
+		});
+		return task?.id ?? null;
 	}
 
-	function finalize(event: CustomEvent<DndEvent<Task>>) {
-		const ids = event.detail.items.map((t) => t.id);
-		dragOrder = null;
-		store.reorder(ids);
+	/** The new task's placeholder: says which due date it gets, if one. */
+	function draftHint(slot: Slot) {
+		if (onaddsection) return 'New task, or #Name for a category';
+		const date = slot.fields?.properties?.dueDate;
+		return date ? `New task, due ${formatDateLong(date)}` : 'New task';
 	}
 
-	// The draft is rendered inside its anchor's <li> so the drag zone's children stay
-	// one-to-one with `items`.
-	const draftAt = $derived.by(() => {
-		if (!draft || items.length === 0) return null;
-		const anchorId = draft.anchorId && taskOf(items, draft.anchorId);
-		if (anchorId) return { anchorId, side: draft.side };
-		return { anchorId: items[0].id, side: 'above' as const };
-	});
-
-	/** Picks the line under the pointer: a subtask if one was clicked, else the task. */
-	function pick(event: PointerEvent, taskId: string) {
+	/** Picks the line under the pointer: a subtask if one was clicked, else the row's line. */
+	function pick(event: PointerEvent, id: string) {
 		const line = (event.target as Element).closest<HTMLElement>('[data-line]');
-		onpick?.(line?.dataset.line ?? taskId);
+		onpick?.(line?.dataset.line ?? id);
 	}
 
 	function scrollIntoView(node: HTMLElement) {
@@ -96,49 +116,91 @@
 	}
 </script>
 
-{#snippet draftRow(position: { anchorId: string; side: 'above' | 'below' } | null)}
-	<div class="draft {position?.side ?? ''}" {@attach scrollIntoView}>
-		<DraftRow {store} {position} defaults={draftDefaults} ondone={(task) => ondraftdone?.(task)} />
-	</div>
+{#snippet draftRow(slot: Slot)}
+	<li {@attach scrollIntoView}>
+		<DraftRow
+			save={(title) => saveDraft(slot, title)}
+			ondone={(id) => ondraftdone?.(id)}
+			hint={draftHint(slot)}
+		/>
+	</li>
 {/snippet}
 
-{#if items.length === 0 && draft}
-	<ul class="list"><li>{@render draftRow(null)}</li></ul>
-{:else if items.length === 0}
+{#snippet marker()}<li class="marker" aria-hidden="true"></li>{/snippet}
+
+{#snippet hiding(id: string, count: number)}
+	<li class="hiding">
+		<button type="button" onclick={() => onunfold?.(id)}>Hiding {countLabel(count, 0)}</button>
+	</li>
+{/snippet}
+
+{#if nothing && !draft}
 	{#if empty}{@render empty()}{:else}<p class="empty">Nothing here yet.</p>{/if}
 {:else}
-	<ul
-		class="list"
-		use:dragHandleZone={{ items, flipDurationMs: 0, dropTargetStyle: {} }}
-		onconsider={consider}
-		onfinalize={finalize}
-	>
-		{#each items as task (task.id)}
-			<li
-				class:cursor={cursorId === task.id && !draft}
-				class:selected={selectedIds?.has(task.id)}
-				onpointerdown={(e) => pick(e, task.id)}
-				{@attach cursorId === task.id && scrollIntoView}
-			>
-				{#if draftAt?.anchorId === task.id && draftAt.side === 'above'}
-					{@render draftRow(draftAt)}
+	<ul class="list">
+		{#each sections as section (section.id ?? '')}
+			{@const folded = section.id !== null && !!foldedIds?.has(section.id) && draft?.sectionId !== section.id}
+			{#if section.id}
+				<li
+					class="section"
+					class:cursor={cursorId === section.id && !draft}
+					class:selected={selectedIds?.has(section.id)}
+					data-line={section.id}
+					onpointerdown={(e) => pick(e, section.id!)}
+					{@attach cursorId === section.id && scrollIntoView}
+				>
+					<h2>
+						{#if renamingId === section.id}
+							<RenameInput
+								value={section.name ?? ''}
+								label="Category name"
+								onsave={(name) => onrenamesection?.(section.id!, name)}
+								ondone={onrenamed}
+							/>
+						{:else}
+							{section.name}
+						{/if}
+					</h2>
+				</li>
+				{#if folded}{@render hiding(section.id, section.tasks.length)}{/if}
+				{#if markerId === section.id}{@render marker()}{/if}
+			{/if}
+			{#if draft && draft.sectionId === section.id && !draft.position}
+				{@render draftRow(draft)}
+			{/if}
+			{#each folded ? [] : section.tasks as task (task.id)}
+				{@const taskFolded = !!foldedIds?.has(task.id)}
+				{#if draft?.position?.anchorId === task.id && draft.position.side === 'above'}
+					{@render draftRow(draft)}
 				{/if}
-				<TaskRow
-					{task}
-					{store}
-					{categories}
-					{now}
-					{tz}
-					{note}
-					{cursorId}
-					{selectedIds}
-					{renamingId}
-					{onrenamed}
-				/>
-				{#if draftAt?.anchorId === task.id && draftAt.side === 'below'}
-					{@render draftRow(draftAt)}
+				<li
+					class:cursor={cursorId === task.id && !draft}
+					class:selected={selectedIds?.has(task.id)}
+					onpointerdown={(e) => pick(e, task.id)}
+					{@attach cursorId === task.id && scrollIntoView}
+				>
+					<TaskRow
+						{task}
+						{store}
+						{now}
+						{tz}
+						{note}
+						prefix={prefix?.(task) ?? null}
+						{cursorId}
+						{selectedIds}
+						{hiddenIds}
+						folded={taskFolded}
+						{markerId}
+						{renamingId}
+						{onrenamed}
+					/>
+				</li>
+				{#if taskFolded}{@render hiding(task.id, task.subtasks.filter((s) => !hiddenIds?.has(s.id)).length)}{/if}
+				{#if markerId === task.id}{@render marker()}{/if}
+				{#if draft?.position?.anchorId === task.id && draft.position.side === 'below'}
+					{@render draftRow(draft)}
 				{/if}
-			</li>
+			{/each}
 		{/each}
 	</ul>
 {/if}
@@ -148,13 +210,11 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		display: grid;
+		gap: 2px;
 	}
 	li {
-		border-bottom: 1px solid var(--border);
-		background: var(--surface);
+		border-radius: var(--radius);
 	}
 	li.cursor {
 		background: var(--cursor-row);
@@ -162,30 +222,42 @@
 	li.selected {
 		background: var(--selected-row);
 	}
-	.draft {
-		overflow: hidden;
-		border-radius: var(--radius);
+	.section {
+		padding: 6px 12px;
 	}
-	.draft.above {
-		border-bottom: 1px solid var(--border);
-		border-radius: 0;
+	.section:not(:first-child) {
+		margin-top: 18px;
 	}
-	li:first-child > .draft.above {
-		border-radius: var(--radius) var(--radius) 0 0;
+	h2 {
+		font-size: 15px;
+		font-weight: 650;
+		line-height: 1.5;
+		letter-spacing: -0.005em;
 	}
-	.draft.below {
-		border-top: 1px solid var(--border);
-		border-radius: 0;
+	/* Right under the folded line, outside its highlight. */
+	.hiding {
+		margin-top: -1px;
+		padding-bottom: 6px;
+		text-align: center;
+		font-size: 11.5px;
+		line-height: 1.3;
 	}
-	li:last-child > .draft.below {
-		border-radius: 0 0 var(--radius) var(--radius);
+	.hiding button {
+		padding: 0 6px;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: var(--text-3);
+		cursor: pointer;
 	}
-	li:first-child {
-		border-radius: var(--radius) var(--radius) 0 0;
+	.hiding button:hover {
+		color: var(--text-2);
 	}
-	li:last-child {
-		border-bottom: 0;
-		border-radius: 0 0 var(--radius) var(--radius);
+	.marker {
+		height: 2px;
+		margin: -1px 8px;
+		border-radius: 1px;
+		background: var(--marker);
 	}
 	.empty {
 		padding: 40px 0;

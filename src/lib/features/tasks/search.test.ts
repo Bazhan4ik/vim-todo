@@ -9,10 +9,9 @@ const task = (id: string, title: string, overrides: Partial<Task> = {}): Task =>
 	categoryId: null,
 	done: false,
 	doneAt: null,
-	dueAt: null,
-	dueAllDay: false,
 	estimateMinutes: null,
 	subtasks: [],
+	properties: { tags: [], dueDate: null, dueTime: null, note: '' },
 	order: 0,
 	createdAt: '2026-11-01T00:00:00.000Z',
 	updatedAt: '2026-11-01T00:00:00.000Z',
@@ -24,7 +23,7 @@ const tasks = [
 	task('journal', 'COMMST journal assignment about culture in communication', {
 		description: 'research definition of culture, pick one point to discuss in the journal'
 	}),
-	task('resume', 'Update resume', { subtasks: [{ id: 's1', title: 'Add internship', done: false }] }),
+	task('resume', 'Update resume', { subtasks: [{ id: 's1', title: 'Add internship', done: false, properties: { note: '' } }] }),
 	task('laundry', 'Do laundry')
 ];
 

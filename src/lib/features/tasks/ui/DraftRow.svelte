@@ -1,35 +1,31 @@
 <script lang="ts">
-	// A placeholder row for a task being written: laid out like TaskRow, but the title
+	// A placeholder row for a line being written: laid out like TaskRow, but the title
 	// is an input that is focused on mount. Enter saves, Escape (or leaving it empty)
-	// cancels; leaving it with text in it saves, so nothing typed is lost.
-	import type { TasksStore } from '../tasks.store.svelte';
-	import type { Task, TaskCreate, TaskPosition } from '../types';
-
+	// cancels; leaving it with text in it saves, so nothing typed is lost. What saving
+	// creates (a task, or a category for "#Name") is up to `save`.
 	let {
-		store,
-		position,
-		defaults,
-		ondone
+		save,
+		ondone,
+		hint = 'New task'
 	}: {
-		store: TasksStore;
-		/** Where the task goes; null = top of the list. */
-		position: TaskPosition | null;
-		/** Extra fields for the new task (e.g. the active category). */
-		defaults?: Omit<TaskCreate, 'title'>;
-		/** Called once, with the new task or null if cancelled or the save failed. */
-		ondone: (task: Task | null) => void;
+		/** Creates whatever the title means; resolves to the new line's id, or null. */
+		save: (title: string) => Promise<string | null>;
+		/** Called once, with the new line's id, or null if cancelled or the save failed. */
+		ondone: (lineId: string | null) => void;
+		/** Placeholder text. */
+		hint?: string;
 	} = $props();
 
 	let saving = $state(false);
 	let finished = false;
 
-	async function finish(input: HTMLInputElement, save: boolean) {
+	async function finish(input: HTMLInputElement, keep: boolean) {
 		if (finished) return;
 		finished = true;
 		const title = input.value.trim();
-		if (!save || !title) return ondone(null);
+		if (!keep || !title) return ondone(null);
 		saving = true;
-		ondone(await store.create({ ...defaults, title, ...(position && { position }) }));
+		ondone(await save(title));
 	}
 
 	function onkeydown(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
@@ -39,11 +35,10 @@
 </script>
 
 <div class="row">
-	<span class="handle" aria-hidden="true"></span>
 	<input type="checkbox" class="check" disabled aria-hidden="true" tabindex="-1" />
 	<input
 		class="title"
-		placeholder="New task"
+		placeholder={hint}
 		maxlength="300"
 		aria-label="New task title"
 		disabled={saving}
@@ -59,28 +54,23 @@
 		display: flex;
 		align-items: flex-start;
 		gap: 10px;
-		padding: 11px 14px 11px 6px;
+		padding: 9px 12px;
 		background: var(--cursor-row);
-	}
-	.handle {
-		flex: none;
-		width: 18px;
-		height: 21px;
+		border-radius: var(--radius);
 	}
 	.check {
 		margin-top: 2.5px;
 		opacity: 0.6;
 	}
+	/* Just the text, where the saved title will be: no box of its own. */
 	.title {
 		flex: 1;
 		min-width: 0;
-		margin: -1px -5px;
-		padding: 0 4px;
+		padding: 0;
 		font-weight: 500;
 		line-height: 1.5;
-		background: var(--surface);
-		border: 1px solid var(--border-strong);
-		border-radius: 4px;
+		background: none;
+		border: 0;
 		outline: none;
 	}
 	.title::placeholder {

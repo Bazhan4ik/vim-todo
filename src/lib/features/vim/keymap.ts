@@ -7,7 +7,7 @@
 // Cursor and mode commands are handled in `VimStore.run`.
 
 /** Commands that change tasks; implemented by the page, see `VimOptions.actions`. */
-export type ActionCommand = 'indent' | 'outdent';
+export type ActionCommand = 'indent' | 'outdent' | 'delete' | 'toggle';
 
 export type Command =
 	| ActionCommand
@@ -17,7 +17,16 @@ export type Command =
 	| 'open-below'
 	| 'open-above'
 	| 'select'
-	| 'cancel';
+	| 'cancel'
+	| 'yank'
+	| 'paste'
+	| 'undo'
+	| 'left'
+	| 'right'
+	| 'fold'
+	| 'next-tab'
+	| 'previous-tab'
+	| 'to-tabs';
 
 /**
  * Keys in vim notation: a character is itself (case matters, so "O" is Shift+o and ">"
@@ -27,17 +36,31 @@ export type Command =
 export const KEYMAP: Record<string, Command> = {
 	j: 'down',
 	k: 'up',
+	h: 'left',
+	l: 'right',
 	i: 'edit',
 	o: 'open-below',
 	O: 'open-above',
 	v: 'select',
 	'<Escape>': 'cancel',
 	'>>': 'indent',
-	'<<': 'outdent'
+	'<<': 'outdent',
+	dd: 'delete',
+	'<Enter>': 'toggle',
+	y: 'yank',
+	p: 'paste',
+	u: 'undo',
+	za: 'fold',
+	gt: 'next-tab',
+	gT: 'previous-tab',
+	gg: 'to-tabs'
 };
 
 /** How long to wait for the rest of a sequence like `>>` (vim's 'timeoutlen'). */
 export const SEQUENCE_TIMEOUT_MS = 1000;
+
+/** Yanked lines that are not pasted within this time go back where they were. */
+export const REGISTER_TIMEOUT_MS = 15_000;
 
 const BINDINGS = Object.entries(KEYMAP).map(([keys, command]) => ({ keys: tokens(keys), command }));
 
@@ -52,7 +75,7 @@ export function isShortcutEvent(event: KeyboardEvent): boolean {
 	if (event.defaultPrevented || event.isComposing) return false;
 	if (event.ctrlKey || event.metaKey || event.altKey) return false;
 	if (MODIFIER_KEYS.has(event.key)) return false;
-	return !isTypingTarget(event.target);
+	return !isTypingTarget(event.target) && !document.querySelector('dialog[open]');
 }
 
 /** A `KeyboardEvent.key` in the notation used by `KEYMAP`. */
@@ -89,7 +112,13 @@ function sameKeys(a: readonly string[], b: readonly string[]) {
 	return a.length === b.length && a.every((key, i) => key === b[i]);
 }
 
+/** Input types that take no typing: a focused checkbox must not swallow `j`/`k`. */
+const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file']);
+
+/** Typing in a field, or anywhere inside an open dialog (it handles its own keys). */
 function isTypingTarget(target: EventTarget | null) {
 	if (!(target instanceof HTMLElement)) return false;
-	return target.isContentEditable || target.closest('input, textarea, select') !== null;
+	if (target.closest('dialog')) return true;
+	if (target instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(target.type);
+	return target.isContentEditable || target.closest('textarea, select') !== null;
 }

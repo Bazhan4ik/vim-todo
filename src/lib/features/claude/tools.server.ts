@@ -2,6 +2,7 @@
 // capability, add a block here. There is deliberately no delete tool.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { emptyProperties } from '#lib/features/tasks/properties.ts';
 import { createTask, updateTask } from '#lib/features/tasks/tasks.repo.server.ts';
 import { newId, type TaskPatch } from '#lib/features/tasks/types.ts';
 import { buildGetStartedBrief } from './brief.server';
@@ -123,14 +124,13 @@ export function registerTools(server: McpServer) {
 			const ctx = await loadContext();
 			const found = category ? findCategory(ctx.categories, category) : undefined;
 			if (category && !found) return failure(`No category "${category}". Categories: ${ctx.categories.map((c) => c.name).join(', ') || 'none'}.`);
-			const parsedDue = due ? parseDue(due, ctx.tz) : null;
+			const parsedDue = due ? parseDue(due) : null;
 			if (due && !parsedDue) return failure('Could not read `due`. Use "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm".');
 			const task = await createTask({
 				title,
 				description: first_steps ?? '',
 				categoryId: found?.id ?? null,
-				dueAt: parsedDue?.dueAt ?? null,
-				dueAllDay: parsedDue?.dueAllDay ?? true,
+				properties: parsedDue ?? {},
 				estimateMinutes: estimate_minutes ?? null,
 				subtasks: (subtasks ?? []).map((t) => ({ id: newId(), title: t, done: false }))
 			});
@@ -169,10 +169,9 @@ export function registerTools(server: McpServer) {
 				patch.categoryId = found?.id ?? null;
 			}
 			if (due !== undefined) {
-				const parsedDue = due ? parseDue(due, ctx.tz) : null;
+				const parsedDue = due ? parseDue(due) : null;
 				if (due && !parsedDue) return failure('Could not read `due`. Use "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm".');
-				patch.dueAt = parsedDue?.dueAt ?? null;
-				if (parsedDue) patch.dueAllDay = parsedDue.dueAllDay;
+				patch.properties = parsedDue ?? { dueDate: null, dueTime: null };
 			}
 			await updateTask(resolved.task.id, patch);
 			const fresh = await loadContext();
@@ -196,7 +195,10 @@ export function registerTools(server: McpServer) {
 			const resolved = resolveTask(ctx, task);
 			if (!resolved.task) return unresolved(task, resolved.candidates, ctx);
 			const updated = await updateTask(resolved.task.id, {
-				subtasks: [...resolved.task.subtasks, ...subtasks.map((t) => ({ id: newId(), title: t, done: false }))]
+				subtasks: [
+					...resolved.task.subtasks,
+					...subtasks.map((t) => ({ id: newId(), title: t, done: false, properties: emptyProperties('subtask') }))
+				]
 			});
 			return text(`Added ${subtasks.length} subtask(s).\n${updated ? describeTask(updated, ctx) : ''}`);
 		}

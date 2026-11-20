@@ -1,13 +1,16 @@
 # 2. Hosting
 
-The app is a single Node.js server (SvelteKit with `adapter-node`) plus a MongoDB database.
-It needs Node 22 or newer. Any host that can run a Node process or a Docker container works.
-A static host (GitHub Pages, plain shared hosting) does not.
+The app is a SvelteKit server plus a MongoDB database. On Vercel it runs as serverless
+functions (`adapter-vercel`, chosen automatically when Vercel builds it); everywhere else it is a
+single Node.js server (`adapter-node`) that needs Node 22 or newer, so any host that can run
+a Node process or a Docker container works. A static host (GitHub Pages, plain shared
+hosting) does not.
 
 Two things are true for every option below:
 
-- Set the environment variables from [01-keys-and-env.md](01-keys-and-env.md). In production
-  `ORIGIN` must be the exact public URL (`https://tasks.example.com`, no trailing slash).
+- Set the environment variables from [01-keys-and-env.md](01-keys-and-env.md). With the Node
+  server, `ORIGIN` must be the exact public URL in production (`https://tasks.example.com`,
+  no trailing slash). Vercel does not need it.
 - Serve it over **HTTPS**. Claude and Google will not talk to a plain-HTTP site.
 
 ## Try it locally first
@@ -22,9 +25,37 @@ npm run dev               # http://localhost:5173
 
 `dev:memory` uses the trust key `dev-trust-key` and the connector secret `dev-mcp-secret`.
 
-## Option A: a platform that builds from your repository (least work)
+## Option A: Vercel (least work)
 
-Railway, Render, Fly.io and similar services all follow the same pattern:
+1. Push this folder to a private GitHub repository.
+2. On <https://vercel.com>: **Add New → Project** → import the repository. Vercel detects
+   SvelteKit; leave the build settings as they are.
+3. Before the first deploy, open **Environment Variables** and add the ones from
+   [01-keys-and-env.md](01-keys-and-env.md), except `ORIGIN` and `PORT`. Also add
+   `MONGOMS_DISABLE_POSTINSTALL` = `1`: it stops every build from downloading a 140 MB MongoDB
+   binary that only `npm run dev:memory` uses.
+   Set them for **Production** only. Preview deployments (one per push to another branch)
+   then have no database and show an error, which keeps test branches away from your real
+   data. If you want previews to work, give the Preview environment its own `MONGODB_DB`.
+4. MongoDB Atlas: Vercel has no fixed IP address, so **Network Access** must allow `0.0.0.0/0`.
+   Every page load talks to the database several times, so keep the two close: create the
+   cluster in AWS `us-east-1` (N. Virginia), next to Vercel's default function region
+   (`iad1`), or set the Vercel region nearest your cluster in **Settings → Functions**.
+5. Deploy. To use your own domain, add it under **Settings → Domains** and set the DNS record
+   Vercel shows; otherwise the `<project>.vercel.app` address works.
+6. Use the production address (your domain, or `<project>.vercel.app`) for Google's redirect
+   URI and for the Claude connector. The per-deployment URLs (`<project>-<hash>.vercel.app`)
+   are behind a Vercel login by default, and the calendar redirect is built from the address
+   you opened the app at. Don't turn on Deployment Protection for production: Claude
+   must reach `/mcp/...` without logging in to Vercel.
+
+A changed environment variable takes effect on the next deploy (**Deployments → ⋯ →
+Redeploy**). The first request after a quiet spell takes a second longer while a function
+starts.
+
+## Option B: a platform that runs the Node server (Railway, Render, Fly.io)
+
+These services, and others like them, all follow the same pattern:
 
 1. Push this folder to a private GitHub repository.
 2. Create a new web service from the repository.
@@ -39,7 +70,7 @@ Railway, Render, Fly.io and similar services all follow the same pattern:
 Pick a plan that keeps the service running. A service that sleeps when idle still works, but
 the first page load and the first Claude request after a pause will be slow.
 
-## Option B: your own server (VPS)
+## Option C: your own server (VPS)
 
 On a small Linux server with Node 22 installed:
 
@@ -85,7 +116,7 @@ certificate by itself. (nginx + certbot works equally well.)
 
 To update later: `git pull && npm ci && npm run build && sudo systemctl restart control-panel`.
 
-## Option C: Docker
+## Option D: Docker
 
 ```bash
 docker build -t control-panel .

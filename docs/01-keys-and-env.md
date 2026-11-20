@@ -8,13 +8,13 @@ They are declared in one place in the code: `src/env.ts`.
 | --- | --- | --- |
 | `MONGODB_URI` | **Required** | MongoDB connection string |
 | `MONGODB_DB` | Optional | Database name. Default `control_panel` |
-| `ORIGIN` | **Required in production** | Public URL of the app, e.g. `https://tasks.example.com` |
+| `ORIGIN` | **Required in production** (not on Vercel) | Public URL of the app, e.g. `https://tasks.example.com` |
 | `TRUST_KEY` | Strongly recommended | Secret you type once per device to lift the write limits |
 | `MCP_SECRET` | Needed for Claude | Secret part of the Claude connector URL |
 | `APP_TIMEZONE` | Recommended | Your timezone, e.g. `America/Chicago`. Default `UTC` |
 | `GOOGLE_CLIENT_ID` | Needed for calendar | Google OAuth client id |
 | `GOOGLE_CLIENT_SECRET` | Needed for calendar | Google OAuth client secret |
-| `PORT` | Optional | Port the server listens on. Default `3000` |
+| `PORT` | Optional (not on Vercel) | Port the server listens on. Default `3000` |
 
 The app starts with only `MONGODB_URI`. Each missing optional key just switches its feature off,
 and the Settings page tells you which one is missing.
@@ -26,7 +26,7 @@ The easiest option is the free tier of MongoDB Atlas.
 1. Create an account at <https://www.mongodb.com/atlas> and create a free (M0) cluster.
 2. **Database Access** → add a database user with a long random password.
 3. **Network Access** → add the IP address of the server that will run the app. If your host
-   has no fixed IP, allow `0.0.0.0/0`; the password is then the only protection, so keep it long.
+   has no fixed IP (Vercel has none), allow `0.0.0.0/0`; the password is then the only protection, so keep it long.
 4. **Connect → Drivers** → copy the connection string and put your password in it:
 
    ```
@@ -51,7 +51,8 @@ openssl rand -hex 24
   Anyone holding that URL can read and edit your tasks, so treat it like a password.
   See [03-connect-claude.md](03-connect-claude.md).
 
-To revoke every trusted device, or a leaked connector URL, change the value and restart.
+To revoke every trusted device, or a leaked connector URL, change the value and restart
+(on Vercel: redeploy).
 
 ## APP_TIMEZONE
 
@@ -82,5 +83,6 @@ from time to time; the steps are:
 5. Copy the client ID and client secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 6. Restart the app, open **Settings → Google Calendar → Connect** on a trusted device.
 
-The redirect URI is built from `ORIGIN`, so `ORIGIN` must match the domain you registered.
+The redirect URI is built from `ORIGIN` (on Vercel, from the address you opened the app at),
+so that must match the domain you registered.
 The Google tokens are stored in your MongoDB (`settings` collection), not in the browser.

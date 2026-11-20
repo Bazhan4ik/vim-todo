@@ -1,57 +1,68 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { dragHandle } from 'svelte-dnd-action';
 	import { formatWhen } from '#lib/core/time.ts';
 	import type { TasksStore } from '../tasks.store.svelte';
-	import { showsSubtasks } from '../outline';
+	import { dueInstant } from '../due';
+	import { filledProperties, propertyDef } from '../properties';
 	import type { Task } from '../types';
+	import { EDITORS } from './details/editors';
 	import RenameInput from './RenameInput.svelte';
 
 	let {
 		task,
 		store,
-		categories,
 		now,
 		tz,
 		cursorId = null,
 		selectedIds,
+		hiddenIds,
+		folded = false,
+		markerId = null,
 		renamingId = null,
 		onrenamed,
-		note
+		note,
+		prefix = null
 	}: {
 		task: Task;
 		store: TasksStore;
-		categories: { id: string; name: string }[];
 		now: number | null;
 		tz: string;
 		/** The focused line; highlights a subtask when it is one of this task's. */
 		cursorId?: string | null;
 		/** Selected lines; highlights this task's subtasks that are among them. */
 		selectedIds?: ReadonlySet<string>;
+		/** Subtasks not to show (e.g. yanked, waiting to be pasted). */
+		hiddenIds?: ReadonlySet<string>;
+		/** Folded: only the line itself (title, due date, tags), no notes or subtasks. */
+		folded?: boolean;
+		/** Draws a marker line below the subtask with this id, if it is one of this task's. */
+		markerId?: string | null;
 		/** The line (this task or one of its subtasks) whose title is being edited. */
 		renamingId?: string | null;
 		onrenamed?: () => void;
 		note?: Snippet<[Task]>;
+		/** Shown before the title, e.g. the task's category: "Work: Report". */
+		prefix?: string | null;
 	} = $props();
 
-	const categoryName = $derived(categories.find((c) => c.id === task.categoryId)?.name ?? null);
 	const due = $derived.by(() => {
-		if (!task.dueAt || now === null) return null;
-		const ms = Date.parse(task.dueAt);
-		return { label: formatWhen(ms, now, tz, task.dueAllDay), overdue: ms < now && !task.done };
+		const { dueDate, dueTime } = task.properties;
+		if (!dueDate || now === null) return null;
+		const ms = dueInstant(dueDate, dueTime, tz);
+		return { label: formatWhen(ms, now, tz, !dueTime), overdue: ms < now && !task.done };
 	});
-	const subtasksDone = $derived(task.subtasks.filter((s) => s.done).length);
+	const shownSubtasks = $derived(task.subtasks.filter((s) => !hiddenIds?.has(s.id)));
+	// Properties shown at the end of the line (e.g. tags), when they have a value.
+	const inline = $derived(
+		filledProperties(task.properties, 'task').flatMap((key) => {
+			const Inline = propertyDef(key).inList ? EDITORS[propertyDef(key).kind].Inline : undefined;
+			return Inline ? [{ key, Inline }] : [];
+		})
+	);
 
+	// Ticking and renaming go through the store's undoable commands, mouse or keyboard alike.
 	function toggleSubtask(id: string, done: boolean) {
-		store.update(task.id, {
-			subtasks: task.subtasks.map((s) => (s.id === id ? { ...s, done } : s))
-		});
-	}
-
-	function renameSubtask(id: string, title: string) {
-		store.update(task.id, {
-			subtasks: task.subtasks.map((s) => (s.id === id ? { ...s, title } : s))
-		});
+		store.setDone({ taskIds: [], subtasks: [{ parentId: task.id, subtaskIds: [id] }], done });
 	}
 
 	function scrollIntoView(node: HTMLElement) {
@@ -60,84 +71,82 @@
 </script>
 
 <div class="row" class:done={task.done} data-line={task.id}>
-	<span class="handle" use:dragHandle aria-label="Drag to reorder {task.title}">
-		<svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true">
-			<circle cx="2" cy="3" r="1.3" /><circle cx="8" cy="3" r="1.3" />
-			<circle cx="2" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" />
-			<circle cx="2" cy="13" r="1.3" /><circle cx="8" cy="13" r="1.3" />
-		</svg>
-	</span>
-
 	<input
 		type="checkbox"
 		class="check"
 		checked={task.done}
 		aria-label="Mark {task.title} as {task.done ? 'not done' : 'done'}"
-		onchange={(e) => store.update(task.id, { done: e.currentTarget.checked })}
+		onchange={(e) => store.setDone({ taskIds: [task.id], subtasks: [], done: e.currentTarget.checked })}
 	/>
 
 	<div class="body">
 		<div class="head">
-			<span class="title">
-				{#if renamingId === task.id}
-					<RenameInput
-						value={task.title}
-						label="Title"
-						onsave={(title) => store.update(task.id, { title })}
-						ondone={onrenamed}
-					/>
-				{:else}
-					{task.title}
-				{/if}
+			<span class="title" class:prefixed={prefix}>
+				{#if prefix}<span class="prefix">{prefix}:</span>{/if}
+				<span class="text">
+					{#if renamingId === task.id}
+						<RenameInput
+							value={task.title}
+							label="Title"
+							onsave={(title) => store.rename(task.id, title)}
+							ondone={onrenamed}
+						/>
+					{:else}
+						{task.title}
+					{/if}
+				</span>
 			</span>
 			<span class="meta">
-				{#if task.subtasks.length && !showsSubtasks(task)}
-					<span>{subtasksDone}/{task.subtasks.length}</span>
-				{/if}
-				{#if categoryName}<span class="tag">{categoryName}</span>{/if}
 				{#if due}<span class:overdue={due.overdue}>{due.label}</span>{/if}
+				{#each inline as { key, Inline } (key)}
+					<Inline value={task.properties[key]} />
+				{/each}
 			</span>
 		</div>
 
-		{#if showsSubtasks(task)}
+		<!-- A finished task keeps its subtasks (each is ticked on its own), but its notes go quiet. -->
+		{#if !task.done && !folded}
 			{@render note?.(task)}
 			{#if task.description}
 				<p class="description">{task.description}</p>
 			{/if}
-			{#if task.subtasks.length}
-				<ul class="subtasks">
-					{#each task.subtasks as sub (sub.id)}
-						<li
-							class:checked={sub.done}
-							class:cursor={cursorId === sub.id}
-							class:selected={selectedIds?.has(sub.id)}
-							data-line={sub.id}
-							{@attach cursorId === sub.id && scrollIntoView}
-						>
-							<label>
-								<input
-									type="checkbox"
-									class="check small"
-									checked={sub.done}
-									onchange={(e) => toggleSubtask(sub.id, e.currentTarget.checked)}
-								/>
-								<span class="sub-title">
-									{#if renamingId === sub.id}
-										<RenameInput
-											value={sub.title}
-											label="Subtask title"
-											onsave={(title) => renameSubtask(sub.id, title)}
-											ondone={onrenamed}
-										/>
-									{:else}
-										{sub.title}
-									{/if}
-								</span>
-							</label>
-						</li>
-					{/each}
-				</ul>
-			{/if}
+		{/if}
+		{#if shownSubtasks.length && !folded}
+			<ul class="subtasks">
+				{#each shownSubtasks as sub (sub.id)}
+					<li
+						class:checked={sub.done}
+						class:cursor={cursorId === sub.id}
+						class:selected={selectedIds?.has(sub.id)}
+						data-line={sub.id}
+						{@attach cursorId === sub.id && scrollIntoView}
+					>
+						<!-- Not a <label>: clicking the text focuses the line, only the box ticks it. -->
+						<div class="sub-row">
+							<input
+								type="checkbox"
+								class="check"
+								checked={sub.done}
+								aria-label="Mark {sub.title} as {sub.done ? 'not done' : 'done'}"
+								onchange={(e) => toggleSubtask(sub.id, e.currentTarget.checked)}
+							/>
+							<span class="sub-title">
+								{#if renamingId === sub.id}
+									<RenameInput
+										value={sub.title}
+										label="Subtask title"
+										onsave={(title) => store.renameSubtask(task.id, sub.id, title)}
+										ondone={onrenamed}
+									/>
+								{:else}
+									{sub.title}
+								{/if}
+							</span>
+						</div>
+					</li>
+					{#if markerId === sub.id}<li class="marker" aria-hidden="true"></li>{/if}
+				{/each}
+			</ul>
 		{/if}
 	</div>
 </div>
@@ -147,22 +156,7 @@
 		display: flex;
 		align-items: flex-start;
 		gap: 10px;
-		padding: 11px 14px 11px 6px;
-	}
-	.handle {
-		flex: none;
-		display: grid;
-		place-items: center;
-		width: 18px;
-		height: 21px;
-		fill: var(--text-3);
-		opacity: 0.45;
-		cursor: grab;
-		touch-action: none;
-	}
-	.row:hover .handle,
-	.handle:focus-visible {
-		opacity: 1;
+		padding: 9px 12px;
 	}
 	.row > .check {
 		margin-top: 2.5px;
@@ -185,20 +179,28 @@
 		line-height: 1.5;
 		overflow-wrap: anywhere;
 	}
+	/* "Work: Report": the prefix stays put while the title wraps or is edited. */
+	.title.prefixed {
+		display: flex;
+		gap: 0.3em;
+	}
+	.prefixed .text {
+		flex: 1;
+		min-width: 0;
+	}
+	.prefix {
+		flex: none;
+		color: var(--text-2);
+	}
 	.meta {
 		flex: none;
 		display: flex;
-		align-items: baseline;
+		align-items: center;
+		align-self: center;
 		gap: 10px;
 		font-size: 12px;
 		color: var(--text-2);
 		white-space: nowrap;
-	}
-	.tag {
-		padding: 1px 7px;
-		border: 1px solid var(--border);
-		border-radius: 999px;
-		font-size: 11.5px;
 	}
 	.overdue {
 		color: var(--danger);
@@ -215,17 +217,20 @@
 		line-clamp: 2;
 		overflow: hidden;
 	}
+	/* Subtasks look exactly like task rows (same text, box, padding and 2px gap as the
+	   list), just indented. The margins line the first and last one up with the row's
+	   own padding, so the spacing between lines is the same everywhere. */
 	.subtasks {
 		list-style: none;
-		margin: 6px 0 0;
+		margin: 11px 0 -9px;
 		padding: 0;
 		display: grid;
-		gap: 4px;
+		gap: 2px;
 	}
 	.subtasks li {
-		margin-inline: -6px;
-		padding-inline: 6px;
-		border-radius: 4px;
+		margin-inline: -12px;
+		padding: 9px 12px;
+		border-radius: var(--radius);
 	}
 	.subtasks li.cursor {
 		background: var(--cursor-row);
@@ -233,32 +238,43 @@
 	.subtasks li.selected {
 		background: var(--selected-row);
 	}
+	.subtasks li.marker {
+		height: 2px;
+		margin: -1px -4px;
+		padding: 0;
+		border-radius: 1px;
+		background: var(--marker);
+	}
 	.sub-title {
 		flex: 1;
 		min-width: 0;
+		font-weight: 500;
+		line-height: 1.5;
+		overflow-wrap: anywhere;
 	}
-	.subtasks label {
+	.subtasks .sub-row {
 		display: flex;
 		align-items: flex-start;
-		gap: 8px;
-		font-size: 13px;
-		cursor: pointer;
+		gap: 10px;
 	}
 	.subtasks .check {
 		margin-top: 2.5px;
 	}
-	.subtasks .checked {
+	.subtasks .checked .sub-title {
 		color: var(--text-3);
+		font-weight: 400;
+	}
+	.subtasks .checked .check:checked {
+		background: var(--text-3);
+		border-color: var(--text-3);
 	}
 
 	/* Finished tasks stay in the list, just quieter. */
 	.done .title,
+	.done .prefix,
 	.done .meta {
 		color: var(--text-3);
 		font-weight: 400;
-	}
-	.done .tag {
-		border-color: var(--border);
 	}
 	.done > .check:checked {
 		background: var(--text-3);

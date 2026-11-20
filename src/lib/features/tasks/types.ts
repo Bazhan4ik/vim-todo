@@ -1,10 +1,19 @@
 // Task data shapes and validation, shared by server and browser.
 import { z } from 'zod';
+import {
+	subtaskPropertiesSchema,
+	taskPropertiesPatchSchema,
+	taskPropertiesSchema,
+	type SubtaskProperties,
+	type TaskProperties
+} from './properties';
 
 export interface Subtask {
 	id: string;
 	title: string;
 	done: boolean;
+	/** Subtasks have a smaller set of properties than tasks (see properties.ts). */
+	properties: SubtaskProperties;
 }
 
 export interface Task {
@@ -15,12 +24,11 @@ export interface Task {
 	categoryId: string | null;
 	done: boolean;
 	doneAt: string | null;
-	/** ISO instant. For all-day deadlines this is 23:59 local time on the due day. */
-	dueAt: string | null;
-	dueAllDay: boolean;
 	/** How long the task should take; null = use the importance default. */
 	estimateMinutes: number | null;
 	subtasks: Subtask[];
+	/** Extra information shown in the details pane, including the due date (see properties.ts, due.ts). */
+	properties: TaskProperties;
 	/** Manual list position; lower comes first. */
 	order: number;
 	createdAt: string;
@@ -30,32 +38,32 @@ export interface Task {
 
 export const MAX_SUBTASKS = 100;
 
+export const subtaskSchema = z.object({
+	id: z.string().min(1).max(64),
+	title: z.string().trim().min(1).max(300),
+	done: z.boolean(),
+	properties: subtaskPropertiesSchema.prefault({})
+});
+
+/** A task's whole subtask list. */
+export const subtasksSchema = z.array(subtaskSchema).max(MAX_SUBTASKS);
+
 const fields = {
 	title: z.string().trim().min(1, 'Title is required.').max(300),
 	description: z.string().max(5000),
 	categoryId: z.string().max(64).nullable(),
-	dueAt: z.iso.datetime().nullable(),
-	dueAllDay: z.boolean(),
 	estimateMinutes: z.number().int().min(5).max(6000).nullable(),
-	subtasks: z
-		.array(
-			z.object({
-				id: z.string().min(1).max(64),
-				title: z.string().trim().min(1).max(300),
-				done: z.boolean()
-			})
-		)
-		.max(MAX_SUBTASKS)
+	subtasks: subtasksSchema
 };
 
 export const taskCreateSchema = z.object({
 	title: fields.title,
 	description: fields.description.default(''),
 	categoryId: fields.categoryId.default(null),
-	dueAt: fields.dueAt.default(null),
-	dueAllDay: fields.dueAllDay.default(true),
 	estimateMinutes: fields.estimateMinutes.default(null),
 	subtasks: fields.subtasks.default([]),
+	// prefault, not default: the empty object still goes through the schema, which fills it in.
+	properties: taskPropertiesSchema.prefault({}),
 	done: z.boolean().default(false),
 	/** Where to insert the task; omitted = top of the list. */
 	position: z
@@ -63,9 +71,21 @@ export const taskCreateSchema = z.object({
 		.optional()
 });
 
-export const taskPatchSchema = z.object({ ...fields, done: z.boolean() }).partial();
+/** A change; `properties` only sets the properties given, the others stay. */
+export const taskPatchSchema = z
+	.object({ ...fields, done: z.boolean(), properties: taskPropertiesPatchSchema })
+	.partial();
 
-export const reorderSchema = z.object({ ids: z.array(z.string().max(64)).max(5000) });
+export const reorderSchema = z.object({
+	ids: z.array(z.string().max(64)).max(5000),
+	/** Also move these tasks into this category (e.g. pasted into another section). */
+	assign: z
+		.object({ taskIds: z.array(z.string().max(64)).max(5000), categoryId: fields.categoryId })
+		.optional()
+});
+
+export const deleteManySchema = z.object({ ids: z.array(z.string().max(64)).min(1).max(5000) });
+export const restoreManySchema = deleteManySchema;
 
 /** Turn tasks `ids` (in this order) into subtasks of `parentId`. */
 export const nestSchema = z.object({

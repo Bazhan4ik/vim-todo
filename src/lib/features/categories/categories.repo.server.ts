@@ -29,12 +29,42 @@ export async function listCategories(): Promise<Category[]> {
 	return docs.map(toCategory);
 }
 
-export async function createCategory(name: string): Promise<Category> {
+/**
+ * Adds a category: last, or right after category `after` when given (null = first).
+ * Inserting renumbers the categories so the order stays 0, 1, 2, ...
+ */
+export async function createCategory(name: string, after?: string | null): Promise<Category> {
 	const col = await categories();
-	const [last] = await col.find().sort({ order: -1 }).limit(1).toArray();
-	const doc: CategoryDoc = { _id: crypto.randomUUID(), name, order: last ? last.order + 1 : 0 };
+	const doc: CategoryDoc = { _id: crypto.randomUUID(), name, order: 0 };
+	if (after === undefined) {
+		const [last] = await col.find().sort({ order: -1 }).limit(1).toArray();
+		doc.order = last ? last.order + 1 : 0;
+		await col.insertOne(doc);
+		return toCategory(doc);
+	}
+	const ids = (await col.find().sort({ order: 1 }).toArray()).map((d) => d._id);
+	const index = after === null ? 0 : ids.indexOf(after) + 1;
+	ids.splice(index, 0, doc._id);
+	doc.order = index;
 	await col.insertOne(doc);
+	await reorderCategories(ids);
 	return toCategory(doc);
+}
+
+/** Sets the order of categories to the order of `ids`; unknown ids are ignored. */
+export async function reorderCategories(ids: string[]): Promise<void> {
+	if (ids.length === 0) return;
+	await (await categories()).bulkWrite(
+		ids.map((id, order) => ({ updateOne: { filter: { _id: id }, update: { $set: { order } } } }))
+	);
+}
+
+/** Re-inserts a deleted category with its old id (Undo). Returns null if the id is taken. */
+export async function restoreCategory(category: Category): Promise<Category | null> {
+	const col = await categories();
+	if (await col.findOne({ _id: category.id })) return null;
+	await col.insertOne({ _id: category.id, name: category.name, order: category.order });
+	return category;
 }
 
 export async function renameCategory(id: string, name: string): Promise<Category | null> {
@@ -44,6 +74,8 @@ export async function renameCategory(id: string, name: string): Promise<Category
 	return doc ? toCategory(doc) : null;
 }
 
-export async function deleteCategory(id: string): Promise<boolean> {
-	return (await (await categories()).deleteOne({ _id: id })).deletedCount === 1;
+/** Removes a category; returns it as it was, or null if there was none. */
+export async function deleteCategory(id: string): Promise<Category | null> {
+	const doc = await (await categories()).findOneAndDelete({ _id: id });
+	return doc ? toCategory(doc) : null;
 }

@@ -2,8 +2,9 @@
 	// Inline editor shown when a task row is expanded. Every field saves on change
 	// (i.e. when you leave it or press Enter); there is no Save button.
 	import type { Snippet } from 'svelte';
-	import { dueToInputs, ESTIMATE_OPTIONS, inputsToDue } from '../due';
+	import { ESTIMATE_OPTIONS } from '../due';
 	import type { TasksStore } from '../tasks.store.svelte';
+	import { emptyProperties } from '../properties';
 	import { newId, type Task } from '../types';
 
 	let {
@@ -21,7 +22,7 @@
 	} = $props();
 
 	let newSubtask = $state('');
-	const due = $derived(dueToInputs(task.dueAt, task.dueAllDay));
+	const due = $derived({ date: task.properties.dueDate ?? '', time: task.properties.dueTime ?? '' });
 
 	function saveTitle(event: Event & { currentTarget: HTMLInputElement }) {
 		const value = event.currentTarget.value.trim();
@@ -47,7 +48,7 @@
 		event.preventDefault();
 		const value = newSubtask.trim();
 		if (!value) return;
-		saveSubtasks([...task.subtasks, { id: newId(), title: value, done: false }]);
+		saveSubtasks([...task.subtasks, { id: newId(), title: value, done: false, properties: emptyProperties('subtask') }]);
 		newSubtask = '';
 	}
 
@@ -141,7 +142,7 @@
 				type="date"
 				class="field"
 				value={due.date}
-				onchange={(e) => store.update(task.id, inputsToDue(e.currentTarget.value, due.time))}
+				onchange={(e) => store.setProperty(task.id, 'dueDate', e.currentTarget.value || null)}
 			/>
 		</div>
 		<div>
@@ -152,7 +153,7 @@
 				class="field"
 				value={due.time}
 				disabled={!due.date}
-				onchange={(e) => store.update(task.id, inputsToDue(due.date, e.currentTarget.value))}
+				onchange={(e) => store.setProperty(task.id, 'dueTime', e.currentTarget.value || null)}
 			/>
 		</div>
 		<div>

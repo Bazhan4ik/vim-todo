@@ -1,11 +1,13 @@
 // Loads everything the Claude connector needs to talk about tasks, and renders
 // tasks as plain text for the model. Used by tools.server.ts and prompts.server.ts.
-import { formatClock, formatDay, formatDuration, parseLocalDateTime } from '#lib/core/time.ts';
+import { formatClock, formatDay, formatDuration } from '#lib/core/time.ts';
 import { resolveTimeZone } from '#lib/core/timezone.server.ts';
 import { listCategories } from '#lib/features/categories/categories.repo.server.ts';
 import type { Category } from '#lib/features/categories/types.ts';
 import { buildImportanceReport } from '#lib/features/importance/importance.server.ts';
 import { LEVEL_RANK, type ImportanceReport } from '#lib/features/importance/types.ts';
+import { dueInstant, isValidDate, isValidTime } from '#lib/features/tasks/due.ts';
+import { filledProperties, propertyDef } from '#lib/features/tasks/properties.ts';
 import { pickBestMatch, searchTasks } from '#lib/features/tasks/search.ts';
 import { listTasks } from '#lib/features/tasks/tasks.repo.server.ts';
 import type { Task } from '#lib/features/tasks/types.ts';
@@ -45,10 +47,11 @@ export function resolveTask(
 	return best ? { task: best } : { task: null, candidates: matches.map((m) => m.task) };
 }
 
-/** "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm" in the user's timezone -> stored fields. */
-export function parseDue(due: string, tz: string): { dueAt: string; dueAllDay: boolean } | null {
-	const parsed = parseLocalDateTime(due, tz);
-	return parsed ? { dueAt: new Date(parsed.ms).toISOString(), dueAllDay: parsed.allDay } : null;
+/** "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm" (the user's own date and time) -> the stored properties. */
+export function parseDue(due: string): { dueDate: string; dueTime: string | null } | null {
+	const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?$/.exec(due.trim());
+	if (!m || !isValidDate(m[1]) || (m[2] && !isValidTime(m[2]))) return null;
+	return { dueDate: m[1], dueTime: m[2] ?? null };
 }
 
 export function describeNow(ctx: ClaudeContext): string {
@@ -63,15 +66,16 @@ export function describeNow(ctx: ClaudeContext): string {
 }
 
 function describeDue(task: Task, ctx: ClaudeContext): string {
-	if (!task.dueAt) return 'none';
-	const ms = Date.parse(task.dueAt);
+	const { dueDate, dueTime } = task.properties;
+	if (!dueDate) return 'none';
+	const ms = dueInstant(dueDate, dueTime, ctx.tz);
 	const date = new Intl.DateTimeFormat('en-US', {
 		timeZone: ctx.tz,
 		weekday: 'short',
 		month: 'short',
 		day: 'numeric'
 	}).format(ms);
-	const time = task.dueAllDay ? 'end of day' : formatClock(ms, ctx.tz);
+	const time = dueTime ? formatClock(ms, ctx.tz) : 'end of day';
 	return `${formatDay(ms, ctx.now, ctx.tz)} (${date}, ${time})`;
 }
 
@@ -79,7 +83,7 @@ function describeDue(task: Task, ctx: ClaudeContext): string {
 export function summarizeTask(task: Task, ctx: ClaudeContext): string {
 	const parts = [`${task.done ? '[x]' : '[ ]'} ${task.title}`];
 	if (task.categoryId && ctx.categoryNames[task.categoryId]) parts.push(`category: ${ctx.categoryNames[task.categoryId]}`);
-	if (task.dueAt) parts.push(`due: ${describeDue(task, ctx)}`);
+	if (task.properties.dueDate) parts.push(`due: ${describeDue(task, ctx)}`);
 	if (task.subtasks.length) {
 		parts.push(`subtasks: ${task.subtasks.filter((s) => s.done).length}/${task.subtasks.length} done`);
 	}
@@ -104,6 +108,11 @@ export function describeTask(task: Task, ctx: ClaudeContext): string {
 	lines.push(
 		`First steps (the user's own note on how to begin): ${task.description.trim() || '(empty)'}`
 	);
+	// Task properties from the details pane (see tasks/properties.ts), those with a value.
+	for (const key of filledProperties(task.properties, 'task')) {
+		if (propertyDef(key).hiddenFromClaude) continue;
+		lines.push(`${propertyDef(key).label}: ${propertyDef(key).describe(task.properties[key])}`);
+	}
 	if (task.subtasks.length) {
 		lines.push('Subtasks:');
 		for (const sub of task.subtasks) lines.push(`  ${sub.done ? '[x]' : '[ ]'} ${sub.title} (subtask id: ${sub.id})`);
