@@ -73,6 +73,29 @@ export function pageMove(
 	return best === null ? cursor : place(ids, best);
 }
 
+/** Where a line is on screen: px from the top of the visible area. */
+export interface Box {
+	top: number;
+	bottom: number;
+}
+
+/**
+ * How far to scroll (down when positive) so that a line at `box` is on a screen `height`
+ * tall, `margin` px from its edges where there's room (vim's 'scrolloff'); 0 if it
+ * already is. A line taller than the screen shows its top.
+ */
+export function revealBy(box: Box, height: number, margin: number): number {
+	const room = Math.max(0, Math.min(margin, (height - (box.bottom - box.top)) / 2));
+	if (box.top < room) return box.top - room;
+	if (box.bottom > height - room) return Math.min(box.bottom - (height - room), box.top - room);
+	return 0;
+}
+
+/** `zz`: how far to scroll so a line at `box` sits in the middle of a screen `height` tall. */
+export function centerBy(box: Box, height: number): number {
+	return Math.round((box.top + box.bottom) / 2 - height / 2);
+}
+
 /** Puts the cursor on a specific id (e.g. after a click). */
 export function place(ids: readonly string[], id: string): Cursor {
 	const index = ids.indexOf(id);

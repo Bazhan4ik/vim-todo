@@ -9,12 +9,13 @@
 // first line (or `gg` anywhere) puts the cursor on the tab bar, where `h` / `l` switch
 // tabs and `j` goes back down. `}` / `{` jump to the next / previous group of lines (the
 // page's sections), skipping the lines in between; `G` goes to the last line, and
-// Ctrl+D / Ctrl+U half a screen down / up.
+// Ctrl+D / Ctrl+U half a screen down / up. The page scrolls to keep the cursor on
+// screen (`reveal`), and `zz` centers it.
 //
 // Knows nothing about tasks: the page gives it the line ids of both panes and the
 // actions to run on lines, and passes the cursor state into its components.
-import { jump, move, pageMove, place, resolve, span, START, type Cursor } from './cursor';
-import { REGISTER_TIMEOUT_MS, type ActionCommand, type Command } from './keymap';
+import { centerBy, jump, move, pageMove, place, resolve, revealBy, span, START, type Box, type Cursor } from './cursor';
+import { REGISTER_TIMEOUT_MS, SCROLL_MARGIN_PX, type ActionCommand, type Command } from './keymap';
 
 /**
  * Runs a command on `ids`, the lines it applies to in list order: the selected lines in
@@ -53,18 +54,26 @@ export interface VimOptions {
 	switchTab?: (delta: 1 | -1) => void;
 	/** While true (a tab without a list), the cursor stays on the tab bar. */
 	idle?: () => boolean;
-	/** Where lines are on screen, for Ctrl+D / Ctrl+U. Without it they do nothing. */
+	/**
+	 * Where lines are on screen, to keep the cursor there (`reveal`), for Ctrl+D / Ctrl+U
+	 * and `zz`. Without it they do nothing.
+	 */
 	screen?: Screen;
 }
 
 /** The visible part of the list (see screen.ts for the window). */
 export interface Screen {
-	/** Where line `id` starts, in px from the top of the visible area; null if it isn't drawn. */
-	top: (id: string) => number | null;
+	/**
+	 * The part of the screen line `id` takes, without the lines inside it (a task's
+	 * subtasks); null if it isn't drawn.
+	 */
+	box: (id: string) => Box | null;
 	/** How tall the visible area is, in px. */
 	height: () => number;
 	/** Scrolls by `px` (down when positive). */
 	scrollBy: (px: number) => void;
+	/** Scrolls to the very top, where the tab bar is. */
+	scrollToTop: () => void;
 }
 
 /**
@@ -182,6 +191,8 @@ export class VimStore {
 				return this.#halfPage(1);
 			case 'half-page-up':
 				return this.#halfPage(-1);
+			case 'center':
+				return this.#center();
 			case 'select':
 				return this.selecting ? this.stopSelecting() : this.#startSelecting();
 			case 'cancel':
@@ -223,6 +234,19 @@ export class VimStore {
 		if (!this.openedId) return;
 		if (this.#options.details?.canOpen(id)) this.#openDetails(id);
 		else this.closeDetails();
+	}
+
+	/**
+	 * Scrolls so the cursor is on screen: its line with SCROLL_MARGIN_PX to spare, or the
+	 * top of the page for the tab bar. Called whenever the cursor moves (see VimKeys).
+	 */
+	reveal() {
+		const screen = this.#options.screen;
+		if (!screen) return;
+		if (this.tabsFocused) return screen.scrollToTop();
+		const box = this.cursorId ? screen.box(this.cursorId) : null;
+		const by = box ? revealBy(box, screen.height(), SCROLL_MARGIN_PX) : 0;
+		if (by) screen.scrollBy(by);
 	}
 
 	/** Moves the details cursor to a line the user clicked. */
@@ -469,10 +493,18 @@ export class VimStore {
 		const screen = this.#options.screen;
 		const from = this.cursorId;
 		if (!screen || !from) return;
-		this.#cursor = pageMove(this.#movableLines(), this.#cursor, delta, screen.height() / 2, screen.top);
-		const before = screen.top(from);
-		const after = this.cursorId ? screen.top(this.cursorId) : null;
+		const top = (id: string) => screen.box(id)?.top ?? null;
+		this.#cursor = pageMove(this.#movableLines(), this.#cursor, delta, screen.height() / 2, top);
+		const before = top(from);
+		const after = this.cursorId ? top(this.cursorId) : null;
 		if (before !== null && after !== null) screen.scrollBy(after - before);
+	}
+
+	/** `zz`: scrolls so the cursor's line is in the middle of the screen. */
+	#center() {
+		const screen = this.#options.screen;
+		const box = screen && this.cursorId ? screen.box(this.cursorId) : null;
+		if (box) screen!.scrollBy(centerBy(box, screen!.height()));
 	}
 
 	/** All lines, or in select mode just those in the anchor's group. */

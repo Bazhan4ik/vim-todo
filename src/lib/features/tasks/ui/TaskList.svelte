@@ -44,7 +44,7 @@
 		note?: Snippet<[Task]>;
 		/** Shown before a task's title, e.g. its category on a list without category titles. */
 		prefix?: (task: Task) => string | null;
-		/** The focused line: a title, task or subtask id (highlighted, kept in view). */
+		/** The focused line: a title, task or subtask id (highlighted; the page keeps it in view). */
 		cursorId?: string | null;
 		/** Lines shown as selected. */
 		selectedIds?: ReadonlySet<string>;
@@ -149,7 +149,6 @@
 					class:selected={selectedIds?.has(section.id)}
 					data-line={section.id}
 					onpointerdown={(e) => pick(e, section.id!)}
-					{@attach cursorId === section.id && scrollIntoView}
 				>
 					<h2>
 						{#if renamingId === section.id}
@@ -180,7 +179,6 @@
 					class:cursor={cursorId === task.id && !draft}
 					class:selected={selectedIds?.has(task.id)}
 					onpointerdown={(e) => pick(e, task.id)}
-					{@attach cursorId === task.id && scrollIntoView}
 				>
 					<TaskRow
 						{task}

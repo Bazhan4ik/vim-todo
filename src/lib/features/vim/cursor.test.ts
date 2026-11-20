@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { jump, move, pageMove, place, resolve, span, START } from './cursor';
+import { centerBy, jump, move, pageMove, place, resolve, revealBy, span, START } from './cursor';
 
 const ids = ['a', 'b', 'c'];
 
@@ -106,6 +106,32 @@ describe('pageMove', () => {
 
 	it('does nothing on an empty list', () => {
 		expect(pageMove([], START, 1, 200, top)).toEqual(START);
+	});
+});
+
+describe('revealBy', () => {
+	it('is 0 for a line that is on screen with room to spare', () => {
+		expect(revealBy({ top: 100, bottom: 140 }, 600, 48)).toBe(0);
+	});
+
+	it('scrolls a line near or past an edge to the margin', () => {
+		expect(revealBy({ top: 580, bottom: 620 }, 600, 48)).toBe(620 - 552);
+		expect(revealBy({ top: 20, bottom: 60 }, 600, 48)).toBe(20 - 48);
+		expect(revealBy({ top: -500, bottom: -460 }, 600, 48)).toBe(-548);
+	});
+
+	it('shows the top of a line taller than the screen, with less margin when tight', () => {
+		expect(revealBy({ top: -50, bottom: 700 }, 600, 48)).toBe(-50);
+		expect(revealBy({ top: 300, bottom: 1100 }, 600, 48)).toBe(300);
+		// 540px tall on 600: 30px each side is all there is.
+		expect(revealBy({ top: 0, bottom: 540 }, 600, 48)).toBe(-30);
+	});
+});
+
+describe('centerBy', () => {
+	it('puts the middle of the line in the middle of the screen', () => {
+		expect(centerBy({ top: 500, bottom: 540 }, 600)).toBe(220);
+		expect(centerBy({ top: 0, bottom: 40 }, 600)).toBe(-280);
 	});
 });
 

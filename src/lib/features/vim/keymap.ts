@@ -18,6 +18,7 @@ export type Command =
 	| 'bottom'
 	| 'half-page-down'
 	| 'half-page-up'
+	| 'center'
 	| 'edit'
 	| 'open-below'
 	| 'open-above'
@@ -61,6 +62,7 @@ export const KEYMAP: Record<string, Command> = {
 	p: 'paste',
 	u: 'undo',
 	za: 'fold',
+	zz: 'center',
 	gt: 'next-tab',
 	gT: 'previous-tab',
 	gg: 'to-tabs'
@@ -71,6 +73,12 @@ export const SEQUENCE_TIMEOUT_MS = 1000;
 
 /** Yanked lines that are not pasted within this time go back where they were. */
 export const REGISTER_TIMEOUT_MS = 15_000;
+
+/**
+ * When the page scrolls to the cursor, the room kept between its line and the top or
+ * bottom of the window (vim's 'scrolloff'), so the next line shows too.
+ */
+export const SCROLL_MARGIN_PX = 48;
 
 const BINDINGS = Object.entries(KEYMAP).map(([keys, command]) => ({ keys: tokens(keys), command }));
 

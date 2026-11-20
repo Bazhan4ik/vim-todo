@@ -64,10 +64,6 @@
 	function toggleSubtask(id: string, done: boolean) {
 		store.setDone({ taskIds: [], subtasks: [{ parentId: task.id, subtaskIds: [id] }], done });
 	}
-
-	function scrollIntoView(node: HTMLElement) {
-		node.scrollIntoView({ block: 'nearest' });
-	}
 </script>
 
 <div class="row" class:done={task.done} data-line={task.id}>
@@ -116,7 +112,6 @@
 						class:cursor={cursorId === sub.id}
 						class:selected={selectedIds?.has(sub.id)}
 						data-line={sub.id}
-						{@attach cursorId === sub.id && scrollIntoView}
 					>
 						<!-- Not a <label>: clicking the text focuses the line, only the box ticks it. -->
 						<div class="sub-row">

@@ -341,12 +341,17 @@ describe('G, Ctrl+D and Ctrl+U', () => {
 	// Lines a1..a3 (section a), b1..b4 (section b), 50px apart on a 200px screen.
 	const ids = ['a1', 'a2', 'a3', 'b1', 'b2', 'b3', 'b4'];
 	function setup() {
-		const scrolled: number[] = [];
+		const scrolled: (number | 'top')[] = [];
 		const vim = new VimStore({
 			lines: () => ids,
 			group: (id) => id[0],
 			switchTab: () => {},
-			screen: { top: (id) => ids.indexOf(id) * 50, height: () => 200, scrollBy: (px) => void scrolled.push(px) }
+			screen: {
+				box: (id) => ({ top: ids.indexOf(id) * 50, bottom: ids.indexOf(id) * 50 + 40 }),
+				height: () => 200,
+				scrollBy: (px) => void scrolled.push(px),
+				scrollToTop: () => void scrolled.push('top')
+			}
 		});
 		return { vim, scrolled };
 	}
@@ -379,6 +384,66 @@ describe('G, Ctrl+D and Ctrl+U', () => {
 		vim.run('half-page-up');
 		expect(vim.cursorId).toBe('a3');
 		expect(scrolled).toEqual([100, 100, -100]);
+	});
+});
+
+describe('keeping the cursor on screen', () => {
+	// Lines 50px apart (40px tall); the window shows 200px, scrolled `scrollY` down.
+	const ids = ['l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9'];
+	function setup() {
+		const page = { scrollY: 0 };
+		const vim = new VimStore({
+			lines: () => ids,
+			switchTab: () => {},
+			screen: {
+				box: (id) => ({ top: ids.indexOf(id) * 50 - page.scrollY, bottom: ids.indexOf(id) * 50 + 40 - page.scrollY }),
+				height: () => 200,
+				scrollBy: (px) => void (page.scrollY += px),
+				scrollToTop: () => void (page.scrollY = 0)
+			}
+		});
+		return { vim, page };
+	}
+
+	it('scrolls only when the line comes within SCROLL_MARGIN_PX of an edge', () => {
+		const { vim, page } = setup();
+		vim.run('down');
+		vim.run('down');
+		vim.reveal();
+		// l2 (100-140) ends 60px above the bottom (200): no need.
+		expect(page.scrollY).toBe(0);
+		vim.run('down');
+		vim.reveal();
+		// l3 (150-190) is within 48px of the bottom: scroll until 48px are left.
+		expect(page.scrollY).toBe(190 - (200 - 48));
+	});
+
+	it('brings back a line that is off screen, keeping the margin', () => {
+		const { vim, page } = setup();
+		vim.run('bottom');
+		vim.reveal();
+		expect(page.scrollY).toBe(490 - 200 + 48);
+		page.scrollY = 0; // scrolled away with the mouse
+		vim.run('up');
+		vim.reveal();
+		expect(page.scrollY).toBe(440 - 200 + 48);
+	});
+
+	it('goes to the top for the tab bar', () => {
+		const { vim, page } = setup();
+		page.scrollY = 300;
+		vim.run('to-tabs');
+		vim.reveal();
+		expect(page.scrollY).toBe(0);
+	});
+
+	it('zz puts the cursor line in the middle', () => {
+		const { vim, page } = setup();
+		vim.run('bottom');
+		vim.run('up');
+		vim.run('center');
+		// l8 is 400-440: its middle (420) at the middle of the window (100).
+		expect(page.scrollY).toBe(320);
 	});
 });
 

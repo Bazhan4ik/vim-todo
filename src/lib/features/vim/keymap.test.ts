@@ -23,6 +23,7 @@ describe('match', () => {
 		// "z" starts "za"; "zj" is not a sequence, but "j" still moves.
 		expect(match(['z'], 'j')).toEqual({ command: 'down', pending: [] });
 		expect(match(['z'], 'a')).toEqual({ command: 'fold', pending: [] });
+		expect(match(['z'], 'z')).toEqual({ command: 'center', pending: [] });
 	});
 
 	it('jumps between sections with } and {', () => {
