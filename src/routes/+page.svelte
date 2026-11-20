@@ -1,8 +1,9 @@
 <script lang="ts">
 	// The main page. This file is the composition point: it creates the stores and wires
 	// features together. Tabs (`gt` / `gT`): the list, the tasks by due date (Upcoming),
-	// and a calendar (empty for now); the two lists differ only in their layout (see
-	// `Layout` in outline.ts). Importance notes go into the task list as a snippet; the
+	// the job positions (Jobs) and a calendar (empty for now); the two task lists differ
+	// only in their layout (see `Layout` in outline.ts). Jobs have their own list and vim
+	// cursor (`jobsVim`), with what its commands do in ./job-commands.ts. Importance notes go into the task list as a snippet; the
 	// vim cursor through cursorId/selectedIds/renamingId/draft; what each vim command
 	// does to tasks and categories is in ./list-commands.ts; folds (`za`) are kept in vim
 	// and remembered in a cookie (vim/folds.ts). Feature logic lives in
@@ -18,6 +19,17 @@
 	import DeviceBanner from '#lib/features/devices/ui/DeviceBanner.svelte';
 	import { ImportanceStore } from '#lib/features/importance/importance.store.svelte.ts';
 	import ImportanceNote from '#lib/features/importance/ui/ImportanceNote.svelte';
+	import { jobDetailLines } from '#lib/features/jobs/format.ts';
+	import { JobsStore } from '#lib/features/jobs/jobs.store.svelte.ts';
+	import JobDetails from '#lib/features/jobs/ui/JobDetails.svelte';
+	import JobList from '#lib/features/jobs/ui/JobList.svelte';
+	import {
+		buildJobView,
+		pastePlan as jobPastePlan,
+		registerFrom as jobRegisterFrom,
+		registerLines as jobRegisterLines,
+		type JobView
+	} from '#lib/features/jobs/view.ts';
 	import { DATE_LAYOUT } from '#lib/features/tasks/by-date.ts';
 	import {
 		buildView,
@@ -36,6 +48,7 @@
 	import { VimStore } from '#lib/features/vim/vim.store.svelte.ts';
 	import VimKeys from '#lib/features/vim/ui/VimKeys.svelte';
 	import VimStatus from '#lib/features/vim/ui/VimStatus.svelte';
+	import { jobActions, jobPaste } from './job-commands';
 	import { addSection, listActions, listPaste, renameSection } from './list-commands';
 	import Nav from './Nav.svelte';
 	import type { PageProps } from './$types';
@@ -46,12 +59,15 @@
 	const tasks = new TasksStore(data.tasks);
 	// svelte-ignore state_referenced_locally
 	const categories = new CategoriesStore(data.categories);
+	// svelte-ignore state_referenced_locally
+	const jobs = new JobsStore(data.jobs);
 	const importance = new ImportanceStore();
 	const clock = new Clock();
 
 	const TABS = [
 		{ id: 'list', label: 'List' },
 		{ id: 'upcoming', label: 'Upcoming' },
+		{ id: 'jobs', label: 'Jobs' },
 		{ id: 'calendar', label: 'Calendar' }
 	] as const;
 	type Tab = (typeof TABS)[number]['id'];
@@ -64,8 +80,13 @@
 
 	function setTab(next: Tab) {
 		if (next === tab) return;
+		const onTabs = active.tabsFocused;
 		vim.resetModes();
+		jobsVim.resetModes();
 		tab = next;
+		// Tasks and jobs have a cursor each: it stays on the tab bar if it was there, or in the list.
+		if (onTabs && !active.tabsFocused) active.run('to-tabs');
+		else if (!onTabs && active.tabsFocused && active.cursorId) active.pick(active.cursorId);
 		void goto(next === 'list' ? '/' : `/?tab=${next}`, { shallow: true, replace: true });
 	}
 
@@ -139,6 +160,43 @@
 	// The blue line: where `p` would put the register.
 	const markerId = $derived(register ? (layout.pastePlan(view, register, vim.cursorId)?.markerId ?? null) : null);
 	const selectedIds = $derived(new Set(vim.selectedIds));
+
+	// The Jobs tab: its own lines and cursor, the same keys (see ./job-commands.ts).
+	const jobContext = { jobs, view: () => jobView, fullView: () => jobsFull };
+	// svelte-ignore state_referenced_locally
+	const jobsVim: VimStore = new VimStore({
+		lines: (): string[] => jobView.lines.map((l) => l.id),
+		actions: jobActions(jobContext),
+		paste: jobPaste(jobContext),
+		undo: () => undo(),
+		// `l` on a job: its title, your fields, then the posting.
+		details: {
+			canOpen: (id) => jobView.lines.some((l) => l.id === id && l.kind === 'job'),
+			lines: (id) => {
+				const job = jobs.get(id);
+				return job ? jobDetailLines(job) : ['title'];
+			},
+			start: () => 'tags',
+			clear: (id, line) => jobs.clearField(id, line)
+		},
+		// za: a job folds its subtasks (not remembered across reloads).
+		folds: {
+			canFold: (id) => jobView.foldable.has(id),
+			parent: (id) => jobsFull.lines.find((l) => l.id === id && l.kind === 'subtask')?.jobId ?? null
+		},
+		switchTab,
+		screen: windowScreen
+	});
+	const jobsFull: JobView = $derived(buildJobView(jobs.jobs));
+	const jobRegister = $derived(jobsVim.register ? jobRegisterFrom(jobsFull.lines, jobsVim.register) : null);
+	const jobHidden = $derived(jobRegister ? jobRegisterLines(jobsFull.lines, jobRegister) : new Set<string>());
+	const jobView: JobView = $derived(buildJobView(jobs.jobs, jobHidden, jobsVim.foldedIds));
+	const jobMarkerId = $derived(jobRegister ? (jobPastePlan(jobView, jobRegister, jobsVim.cursorId)?.markerId ?? null) : null);
+	const jobSelected = $derived(new Set(jobsVim.selectedIds));
+	const jobDetail = $derived(jobsVim.openedId ? (jobs.get(jobsVim.openedId) ?? null) : null);
+
+	/** The cursor the keys drive: the jobs' on the Jobs tab, the tasks' everywhere else. */
+	const active: VimStore = $derived(tab === 'jobs' ? jobsVim : vim);
 	const draft = $derived(vim.draft ? layout.draftSlot(view, vim.draft.anchorId, vim.draft.side) : null);
 
 	// Recompute importance whenever something that affects deadlines changes.
@@ -161,6 +219,7 @@
 		const onVisible = () => {
 			if (document.visibilityState !== 'visible') return;
 			tasks.reload().catch(() => {});
+			jobs.reload().catch(() => {});
 			importance.refresh();
 		};
 		document.addEventListener('visibilitychange', onVisible);
@@ -175,8 +234,8 @@
 
 <svelte:head><title>Todo</title></svelte:head>
 
-<VimKeys {vim} />
-<VimStatus {vim} />
+<VimKeys vim={active} />
+<VimStatus vim={active} />
 
 <!-- In place of the layout's header: the tabs, then the nav. -->
 <header class="top">
@@ -184,7 +243,7 @@
 		tabs={TABS}
 		active={tab}
 		onselect={setTab}
-		focused={vim.tabsFocused}
+		focused={active.tabsFocused}
 		hint="gt / gT to switch tabs, or gg (or k from the top line), then h / l"
 	/>
 	<Nav />
@@ -193,6 +252,50 @@
 
 {#if tab === 'calendar'}
 	<!-- The calendar: empty for now. -->
+{:else if tab === 'jobs'}
+	<!-- Positions to apply to, found by the searcher (docs/job-schema.md) or added here. -->
+	<div class="split" class:open={jobDetail}>
+		<div class="list-pane">
+			<JobList
+				jobs={jobView.jobs}
+				store={jobs}
+				now={clock.now}
+				tz={clock.tz}
+				cursorId={jobsVim.tabsFocused ? null : jobsVim.cursorId}
+				selectedIds={jobSelected}
+				hiddenIds={jobHidden}
+				foldedIds={jobView.folded}
+				markerId={jobMarkerId}
+				renamingId={jobsVim.renamingId}
+				draft={jobsVim.draft}
+				onpick={(id) => jobsVim.pick(id)}
+				onunfold={(id) => jobsVim.unfold(id)}
+				onrenamed={() => jobsVim.stopRenaming()}
+				ondraftdone={(id) => jobsVim.stopDraft(id)}
+			>
+				{#snippet empty()}
+					<p class="empty">
+						No jobs yet. The searcher adds them (see <kbd>docs/job-schema.md</kbd>), or press <kbd>o</kbd> to add one
+						yourself.
+					</p>
+				{/snippet}
+			</JobList>
+		</div>
+		{#if jobDetail}
+			<div class="detail-pane">
+				<JobDetails
+					job={jobDetail}
+					store={jobs}
+					tz={clock.tz}
+					cursorId={jobsVim.detailCursorId}
+					editingId={jobsVim.detailEditingId}
+					onpick={(line) => jobsVim.pickDetail(line)}
+					onedit={(line) => jobsVim.editDetail(line)}
+					ondone={() => jobsVim.stopEditingDetail()}
+				/>
+			</div>
+		{/if}
+	</div>
 {:else}
 	<!-- With a task's details open (`l`), the page splits: the list on the left, the details on the right. -->
 	<div class="split" class:open={detail}>

@@ -30,6 +30,7 @@ open its folder; to remove one, delete the folder and the few lines that referen
 | Google Calendar | `features/calendar/` | `google.server.ts` (raw OAuth + API calls), `calendar.server.ts` (token storage, cache, `getBusyEvents`), `ui/CalendarSettings.svelte` |
 | Claude connector (MCP) | `features/claude/` | `mcp.server.ts` (endpoint), `tools.server.ts`, `prompts.server.ts`, `brief.server.ts` (the "get me started" instructions), `context.server.ts` (shared lookups/formatting), `link.ts`, `ui/` |
 | Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (keys and sequences like `>>` → command; add shortcuts here), `cursor.ts` (pure cursor movement and ranges), `vim.store.svelte.ts` (where the cursor is: the list, the details pane or the tab bar; select mode, register, folds, renaming, draft), `folds.ts` (folds remembered per device in a cookie), `screen.ts` (where lines are on screen, by their `data-line`: keeping the cursor in view, Ctrl+D / Ctrl+U, `zz`), `ui/VimKeys.svelte` (window key listener), `ui/VimStatus.svelte` (select / yanked badge) |
+| Job positions (the Jobs tab) | `features/jobs/` | `types.ts` (the job shape, `readJob`: reads searcher documents leniently, `sortJobs`, zod for what the app writes), `jobs.repo.server.ts` (only writes your fields, see docs/job-schema.md), `jobs.store.svelte.ts` (browser state, optimistic, undo), `view.ts` (pure: jobs as lines + subtasks, and what each vim command does to them), `format.ts` (pure: pay, deadline, the details pane's lines), `ui/` (`JobList`, `JobRow`, `JobDetails`; they reuse the task list's `DraftRow`, `RenameInput`, tag chips and detail editors) |
 | Trusted devices + write limits | `features/devices/` | `policy.ts` (the limits), `trust.server.ts` (cookie), `guard.server.ts` (`guard(event, action, count)`), `ui/` |
 
 Shared infrastructure is in `src/lib/core/`: `db.server.ts` (the one Mongo connection,
@@ -47,13 +48,16 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 
 - **Tabs** (`gt` / `gT`, click, or `gg` / `k` from the first line onto the tab bar, then
   `h` / `l`, `j` back down; the tab is in the URL as `?tab=`): List, Upcoming
-  (sorted by due date) and Calendar (empty for now). Both lists are the same `TaskList`
+  (sorted by due date), Jobs and Calendar (empty for now). Both task lists are the same `TaskList`
   and commands; only the `Layout` differs (`LIST_LAYOUT` in outline.ts, `DATE_LAYOUT` in
   by-date.ts): how lines are built, where `o` and `p` put tasks, what folds under what,
   and whether categories are titles or a prefix before the title ("Work: Report"). On
   Upcoming a task's place is its due date: `o` copies the category and due date of the
   task it opens next to, and `p` gives pasted tasks the due date of the task they go
-  under. On Calendar (`idle`), the cursor stays on the tab bar. The tab bar
+  under. On Calendar (`idle`), the cursor stays on the tab bar. Jobs is its own list
+  (`JobList`) with its own `VimStore` (`jobsVim`, commands in `src/routes/job-commands.ts`);
+  `active` is the one the keys drive, and `setTab` keeps the cursor on the tab bar (or in
+  the list) when it switches between the two. The tab bar
   is the list page's top row, with the nav icons (`src/routes/Nav.svelte`) on the right;
   other pages get those icons from the layout's header.
 - `src/routes/+page.svelte`: creates the stores, builds the list with `layout.build(tasks,
@@ -115,6 +119,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 | `GET/POST /api/categories` (POST takes `after` + `taskIds` to insert and split a section), `PATCH/DELETE /api/categories/[id]` (`?tasks=delete` also trashes its tasks), `POST /api/categories/reorder`, `POST /api/categories/restore` (Undo) | categories |
 | `GET /api/importance?tz=` | importance report for all open tasks |
 | `GET /api/calendar/connect`, `GET /api/calendar/callback`, `POST /api/calendar/disconnect` | Google OAuth |
+| `GET/POST /api/jobs` (POST: a job of your own), `GET/PATCH /api/jobs/[id]` (GET adds the posting's full text), `POST /api/jobs/delete`, `POST /api/jobs/restore`, `POST /api/jobs/discard` (only jobs you added), `POST /api/jobs/reorder` | jobs |
 | `POST /mcp/[secret]` | Claude connector |
 | `/`, `/settings`, `/trust` | pages |
 
@@ -175,6 +180,11 @@ add a parameter there for a new one.
 sync when env vars, routes, limits or connector tools change.
 
 `docs/job-schema.md` is the contract for the `jobs` collection: an outside searcher (e.g. a
-Claude session finding internships) adds positions, and a Jobs tab (not built yet) will
-show them like tasks. The app must read what it describes and only write the fields it
-marks as yours; change the file first if the shape changes.
+Claude session finding internships) adds positions, and the Jobs tab (`features/jobs/`)
+shows them like tasks. The app must read what it describes and only write the fields it
+marks as yours; change the file first if the shape changes. On the Jobs tab: Enter ticks
+"applied", `l` shows your tags, note and outcome (editable) and the posting (read-only;
+Enter opens a link line, copies the outreach message), `o` adds a job of your own, `>>`
+only nests jobs you added (a found posting stays a job), `dd` sets `deletedAt` (the
+document stays), folds are not remembered across reloads. The list loads without each
+posting's `description`; the details fetch it (`GET /api/jobs/[id]`).

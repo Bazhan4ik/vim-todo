@@ -10,6 +10,9 @@ A personal todo list.
 - **Details** (`l` on a task): tags, a note, due date and time, and a time estimate.
   Claude can read and write them; type `/get-me-started journal assignment` in a Claude chat
   and it picks up from your note.
+- **Jobs**: positions to apply to, added by a searcher (e.g. a Claude session finding
+  internships, see `docs/job-schema.md`). Tick the ones you applied to, add tags, notes, an
+  outcome and to-dos; the posting, outreach message and resume tips are one `l` away.
 - No login. Devices you haven't marked as trusted can add or remove at most 2 items an hour.
 
 ## Quick start

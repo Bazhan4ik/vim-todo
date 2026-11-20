@@ -58,6 +58,12 @@ interface Job {
 	// Postings disappear once they close; this keeps it for interview prep.
 	contacts: { name: string; role: string | null; url: string | null }[];
 	// People named in the posting (recruiter, hiring manager). Usually [].
+	priority: number | null; // How soon to apply, smaller first: 1 = apply first. null if not ranked.
+	outreach: {
+		approach: string | null; // How to apply or reach out, e.g. who to address and when to follow up.
+		message: string | null; // A ready-to-send note or cover message, plain text.
+	} | null;
+	resumeTips: string[]; // What to change in your resume for this one. [] if none.
 
 	// Yours: written by the app. On insert the searcher sets exactly these defaults.
 	applied: boolean; // false. Ticked in the app.
@@ -83,7 +89,9 @@ interface Job {
 
 Jobs you add yourself in the app (`addedBy: "me"`) may start with only a title. The app
 fills the rest with null, `[]` or `""`, so `company`, `applyUrl`, `summary` and `source`
-can be empty there. The searcher always fills them.
+can be empty there. The searcher always fills them. Their `key` is `"me|"` and their `_id`,
+so two of them can have the same title. `priority`, `outreach` and `resumeTips` are
+optional: a document without them reads as null, null and `[]`.
 
 ## Adding a job (rules for the searcher)
 
