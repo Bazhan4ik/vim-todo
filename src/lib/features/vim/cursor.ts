@@ -27,6 +27,52 @@ export function move(ids: readonly string[], cursor: Cursor, delta: number): Cur
 	return { id: ids[index], index };
 }
 
+/**
+ * `}` (1) / `{` (-1): to the first line of the next or previous run of lines in the
+ * same group (`group` gives each line's, e.g. its section), skipping the rest of the
+ * cursor's own run. Past the last run it goes to the last line, and before the first to
+ * the first line, like vim at the ends of a file.
+ */
+export function jump(ids: readonly string[], cursor: Cursor, group: (id: string) => string, delta: 1 | -1): Cursor {
+	const current = resolve(ids, cursor);
+	if (current === null) return cursor;
+	const at = ids.indexOf(current);
+	// Where each run starts.
+	const starts = ids.flatMap((id, i) => (i === 0 || group(id) !== group(ids[i - 1]) ? [i] : []));
+	const own = starts.filter((i) => i <= at).at(-1)!;
+	const index = delta === 1 ? (starts.find((i) => i > at) ?? ids.length - 1) : (starts.filter((i) => i < own).at(-1) ?? 0);
+	return { id: ids[index], index };
+}
+
+/**
+ * Ctrl+D (1) / Ctrl+U (-1): to the line closest to `distance` px below or above the
+ * cursor's line (at least one line on, stopping at the ends). `top` says where a line
+ * starts on screen, null if it isn't drawn.
+ */
+export function pageMove(
+	ids: readonly string[],
+	cursor: Cursor,
+	delta: 1 | -1,
+	distance: number,
+	top: (id: string) => number | null
+): Cursor {
+	const current = resolve(ids, cursor);
+	const from = current === null ? null : top(current);
+	if (current === null || from === null) return cursor;
+	const at = ids.indexOf(current);
+	const target = from + delta * distance;
+	const ahead = delta === 1 ? ids.slice(at + 1) : ids.slice(0, at).reverse();
+	let best: string | null = null;
+	let bestGap = Infinity;
+	for (const id of ahead) {
+		const y = top(id);
+		if (y === null || Math.abs(y - target) >= bestGap) continue;
+		best = id;
+		bestGap = Math.abs(y - target);
+	}
+	return best === null ? cursor : place(ids, best);
+}
+
 /** Puts the cursor on a specific id (e.g. after a click). */
 export function place(ids: readonly string[], id: string): Cursor {
 	const index = ids.indexOf(id);

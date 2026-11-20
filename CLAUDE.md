@@ -29,7 +29,7 @@ open its folder; to remove one, delete the folder and the few lines that referen
 | Importance notes | `features/importance/` | `engine.ts` (pure algorithm), `config.ts` (waking hours, thresholds), `importance.server.ts` (feeds tasks + calendar into the engine), store, `ui/ImportanceNote.svelte` |
 | Google Calendar | `features/calendar/` | `google.server.ts` (raw OAuth + API calls), `calendar.server.ts` (token storage, cache, `getBusyEvents`), `ui/CalendarSettings.svelte` |
 | Claude connector (MCP) | `features/claude/` | `mcp.server.ts` (endpoint), `tools.server.ts`, `prompts.server.ts`, `brief.server.ts` (the "get me started" instructions), `context.server.ts` (shared lookups/formatting), `link.ts`, `ui/` |
-| Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (keys and sequences like `>>` → command; add shortcuts here), `cursor.ts` (pure cursor movement and ranges), `vim.store.svelte.ts` (where the cursor is: the list, the details pane or the tab bar; select mode, register, folds, renaming, draft), `folds.ts` (folds remembered per device in a cookie), `ui/VimKeys.svelte` (window key listener), `ui/VimStatus.svelte` (select / yanked badge) |
+| Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (keys and sequences like `>>` → command; add shortcuts here), `cursor.ts` (pure cursor movement and ranges), `vim.store.svelte.ts` (where the cursor is: the list, the details pane or the tab bar; select mode, register, folds, renaming, draft), `folds.ts` (folds remembered per device in a cookie), `screen.ts` (where lines are on screen, by their `data-line`, for Ctrl+D / Ctrl+U), `ui/VimKeys.svelte` (window key listener), `ui/VimStatus.svelte` (select / yanked badge) |
 | Trusted devices + write limits | `features/devices/` | `policy.ts` (the limits), `trust.server.ts` (cookie), `guard.server.ts` (`guard(event, action, count)`), `ui/` |
 
 Shared infrastructure is in `src/lib/core/`: `db.server.ts` (the one Mongo connection,
@@ -63,6 +63,16 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   `hiddenIds`, `foldedIds`, `markerId`, `renamingId`, `draft`, plus callbacks). There is no add box:
   `o` / `O` open a draft row; "#Name" there creates a category that takes the tasks below
   it in that section.
+- **Sections** (`}` / `{`): the cursor jumps to the next / previous category title, skipping
+  the tasks: `VimStore` goes to the first line of the next / previous run of lines with the
+  same `group` (the tasks without a category are one too). From a task, `{` goes to the
+  previous category, not its own. In select mode they stop at the section's last / first
+  line. On Upcoming everything is one group, so they only go to the bottom / top.
+- **Long jumps**: `G` goes to the last line (also from the tab bar). Ctrl+D / Ctrl+U (`<C-d>` /
+  `<C-u>` in the keymap; Ctrl keys reach the keymap, Cmd and Alt ones don't) move the cursor
+  to the line about half a window down / up and scroll the window as far, so the cursor
+  keeps its place on screen. They measure the lines' `data-line` elements (`windowScreen`,
+  passed as the `screen` option). In select mode all three stay in the section.
 - **Folds** (`za`): a title folds its tasks, a task its subtasks. `VimStore` keeps the
   folded ids (`folds` option: what can fold, what each line is under); `buildView` leaves
   what is under a fold out of `lines` but keeps it in `sections`, so commands on a folded

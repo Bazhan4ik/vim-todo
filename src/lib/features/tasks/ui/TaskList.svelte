@@ -116,8 +116,8 @@
 	}
 </script>
 
-{#snippet draftRow(slot: Slot)}
-	<li {@attach scrollIntoView}>
+{#snippet draftRow(slot: Slot, nested: boolean)}
+	<li class:nested {@attach scrollIntoView}>
 		<DraftRow
 			save={(title) => saveDraft(slot, title)}
 			ondone={(id) => ondraftdone?.(id)}
@@ -126,10 +126,10 @@
 	</li>
 {/snippet}
 
-{#snippet marker()}<li class="marker" aria-hidden="true"></li>{/snippet}
+{#snippet marker(nested: boolean)}<li class="marker" class:nested aria-hidden="true"></li>{/snippet}
 
-{#snippet hiding(id: string, count: number)}
-	<li class="hiding">
+{#snippet hiding(id: string, count: number, nested: boolean)}
+	<li class="hiding" class:nested>
 		<button type="button" onclick={() => onunfold?.(id)}>Hiding {countLabel(count, 0)}</button>
 	</li>
 {/snippet}
@@ -140,6 +140,8 @@
 	<ul class="list">
 		{#each sections as section (section.id ?? '')}
 			{@const folded = section.id !== null && !!foldedIds?.has(section.id) && draft?.sectionId !== section.id}
+			<!-- Under a category title, its tasks sit one step in (see .nested). -->
+			{@const nested = section.id !== null}
 			{#if section.id}
 				<li
 					class="section"
@@ -162,18 +164,19 @@
 						{/if}
 					</h2>
 				</li>
-				{#if folded}{@render hiding(section.id, section.tasks.length)}{/if}
-				{#if markerId === section.id}{@render marker()}{/if}
+				{#if folded}{@render hiding(section.id, section.tasks.length, false)}{/if}
+				{#if markerId === section.id}{@render marker(nested)}{/if}
 			{/if}
 			{#if draft && draft.sectionId === section.id && !draft.position}
-				{@render draftRow(draft)}
+				{@render draftRow(draft, nested)}
 			{/if}
 			{#each folded ? [] : section.tasks as task (task.id)}
 				{@const taskFolded = !!foldedIds?.has(task.id)}
 				{#if draft?.position?.anchorId === task.id && draft.position.side === 'above'}
-					{@render draftRow(draft)}
+					{@render draftRow(draft, nested)}
 				{/if}
 				<li
+					class:nested
 					class:cursor={cursorId === task.id && !draft}
 					class:selected={selectedIds?.has(task.id)}
 					onpointerdown={(e) => pick(e, task.id)}
@@ -195,10 +198,10 @@
 						{onrenamed}
 					/>
 				</li>
-				{#if taskFolded}{@render hiding(task.id, task.subtasks.filter((s) => !hiddenIds?.has(s.id)).length)}{/if}
-				{#if markerId === task.id}{@render marker()}{/if}
+				{#if taskFolded}{@render hiding(task.id, task.subtasks.filter((s) => !hiddenIds?.has(s.id)).length, nested)}{/if}
+				{#if markerId === task.id}{@render marker(nested)}{/if}
 				{#if draft?.position?.anchorId === task.id && draft.position.side === 'below'}
-					{@render draftRow(draft)}
+					{@render draftRow(draft, nested)}
 				{/if}
 			{/each}
 		{/each}
@@ -212,9 +215,15 @@
 		padding: 0;
 		display: grid;
 		gap: 2px;
+		/* One step in, as subtasks sit under their task: a checkbox and the gap after it. */
+		--indent: 26px;
 	}
 	li {
 		border-radius: var(--radius);
+	}
+	/* Tasks under a category title (and their draft row, paste marker and "Hiding …"). */
+	li.nested {
+		margin-left: var(--indent);
 	}
 	li.cursor {
 		background: var(--cursor-row);
@@ -258,6 +267,9 @@
 		margin: -1px 8px;
 		border-radius: 1px;
 		background: var(--marker);
+	}
+	.marker.nested {
+		margin-left: calc(var(--indent) + 8px);
 	}
 	.empty {
 		padding: 40px 0;

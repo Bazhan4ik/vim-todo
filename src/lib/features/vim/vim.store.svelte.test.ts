@@ -295,3 +295,90 @@ describe('the tab bar', () => {
 		expect(vim.tabsFocused).toBe(true);
 	});
 });
+
+describe('sections', () => {
+	// Sections "a" (a, a1, a2) and "b" (b, b1), e.g. two category titles and their tasks.
+	function setup() {
+		return new VimStore({ lines: () => ['a', 'a1', 'a2', 'b', 'b1'], group: (id) => id[0] });
+	}
+
+	it('} and { jump between the sections', () => {
+		const vim = setup();
+		vim.run('down');
+		vim.run('next-section');
+		expect(vim.cursorId).toBe('b');
+		vim.run('down');
+		vim.run('previous-section');
+		expect(vim.cursorId).toBe('a');
+	});
+
+	it('select mode stays in its section: } and { go to its last and first line', () => {
+		const vim = setup();
+		vim.run('down');
+		vim.run('select');
+		vim.run('next-section');
+		expect(vim.cursorId).toBe('a2');
+		expect(vim.selectedIds).toEqual(['a1', 'a2']);
+		vim.run('previous-section');
+		expect(vim.selectedIds).toEqual(['a', 'a1']);
+	});
+
+	it('wait while the details are open', () => {
+		const vim = new VimStore({
+			lines: () => ['a', 'a1', 'b'],
+			group: (id) => id[0],
+			details: { canOpen: (id) => id === 'a1', lines: () => ['title', 'note'] }
+		});
+		vim.run('down');
+		vim.run('right');
+		vim.run('next-section');
+		expect(vim.cursorId).toBe('a1');
+		expect(vim.detailCursorId).toBe('title');
+	});
+});
+
+describe('G, Ctrl+D and Ctrl+U', () => {
+	// Lines a1..a3 (section a), b1..b4 (section b), 50px apart on a 200px screen.
+	const ids = ['a1', 'a2', 'a3', 'b1', 'b2', 'b3', 'b4'];
+	function setup() {
+		const scrolled: number[] = [];
+		const vim = new VimStore({
+			lines: () => ids,
+			group: (id) => id[0],
+			switchTab: () => {},
+			screen: { top: (id) => ids.indexOf(id) * 50, height: () => 200, scrollBy: (px) => void scrolled.push(px) }
+		});
+		return { vim, scrolled };
+	}
+
+	it('G goes to the last line; in select mode, the last of its section', () => {
+		const { vim } = setup();
+		vim.run('bottom');
+		expect(vim.cursorId).toBe('b4');
+		vim.run('previous-section');
+		vim.run('previous-section');
+		vim.run('select');
+		vim.run('bottom');
+		expect(vim.selectedIds).toEqual(['a1', 'a2', 'a3']);
+	});
+
+	it('G on the tab bar goes down to the last line', () => {
+		const { vim } = setup();
+		vim.run('to-tabs');
+		vim.run('bottom');
+		expect(vim.tabsFocused).toBe(false);
+		expect(vim.cursorId).toBe('b4');
+	});
+
+	it('Ctrl+D / Ctrl+U move half a screen and scroll as far', () => {
+		const { vim, scrolled } = setup();
+		vim.run('half-page-down');
+		expect(vim.cursorId).toBe('a3');
+		vim.run('half-page-down');
+		expect(vim.cursorId).toBe('b2');
+		vim.run('half-page-up');
+		expect(vim.cursorId).toBe('a3');
+		expect(scrolled).toEqual([100, 100, -100]);
+	});
+});
+

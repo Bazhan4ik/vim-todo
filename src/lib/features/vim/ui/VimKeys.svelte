@@ -14,7 +14,7 @@
 		if (event.timeStamp - lastKeyAt > SEQUENCE_TIMEOUT_MS) pending = [];
 		lastKeyAt = event.timeStamp;
 
-		const result = match(pending, keyName(event.key));
+		const result = match(pending, keyName(event.key, event.ctrlKey));
 		pending = result.pending;
 		if (!result.command && result.pending.length === 0) return;
 		// Stops the key from also being typed, e.g. the "i" into the title it just opened.

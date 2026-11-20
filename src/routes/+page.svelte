@@ -32,6 +32,7 @@
 	import TaskDetails from '#lib/features/tasks/ui/details/TaskDetails.svelte';
 	import TaskList from '#lib/features/tasks/ui/TaskList.svelte';
 	import { rememberFolds } from '#lib/features/vim/folds.ts';
+	import { windowScreen } from '#lib/features/vim/screen.ts';
 	import { VimStore } from '#lib/features/vim/vim.store.svelte.ts';
 	import VimKeys from '#lib/features/vim/ui/VimKeys.svelte';
 	import VimStatus from '#lib/features/vim/ui/VimStatus.svelte';
@@ -114,7 +115,9 @@
 			onchange: (ids) => rememberFolds(ids.filter((id) => fullView.lines.some((l) => l.id === id)))
 		},
 		switchTab,
-		idle: () => tab === 'calendar'
+		idle: () => tab === 'calendar',
+		// Ctrl+D / Ctrl+U: the list scrolls with the window.
+		screen: windowScreen
 	});
 
 	/** Whose details a list line opens: a task's, a subtask's, or none (a title). */

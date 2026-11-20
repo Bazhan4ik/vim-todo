@@ -7,11 +7,13 @@
 // and edit there; the list cursor stays where it was. `gt` / `gT` ask the page to switch
 // tabs; the cursor stays on the same line if the new tab has it. With tabs, `k` on the
 // first line (or `gg` anywhere) puts the cursor on the tab bar, where `h` / `l` switch
-// tabs and `j` goes back down.
+// tabs and `j` goes back down. `}` / `{` jump to the next / previous group of lines (the
+// page's sections), skipping the lines in between; `G` goes to the last line, and
+// Ctrl+D / Ctrl+U half a screen down / up.
 //
 // Knows nothing about tasks: the page gives it the line ids of both panes and the
 // actions to run on lines, and passes the cursor state into its components.
-import { move, place, resolve, span, START, type Cursor } from './cursor';
+import { jump, move, pageMove, place, resolve, span, START, type Cursor } from './cursor';
 import { REGISTER_TIMEOUT_MS, type ActionCommand, type Command } from './keymap';
 
 /**
@@ -26,8 +28,8 @@ export interface VimOptions {
 	lines: () => string[];
 	/**
 	 * Lines with the same group can be selected together; in select mode the cursor
-	 * can't leave the group it started in. Groups must be runs of consecutive lines.
-	 * Without it, everything is one group.
+	 * can't leave the group it started in. `}` / `{` jump from group to group. Groups
+	 * must be runs of consecutive lines. Without it, everything is one group.
 	 */
 	group?: (id: string) => string;
 	/** What each action command does. A command without an action does nothing. */
@@ -51,6 +53,18 @@ export interface VimOptions {
 	switchTab?: (delta: 1 | -1) => void;
 	/** While true (a tab without a list), the cursor stays on the tab bar. */
 	idle?: () => boolean;
+	/** Where lines are on screen, for Ctrl+D / Ctrl+U. Without it they do nothing. */
+	screen?: Screen;
+}
+
+/** The visible part of the list (see screen.ts for the window). */
+export interface Screen {
+	/** Where line `id` starts, in px from the top of the visible area; null if it isn't drawn. */
+	top: (id: string) => number | null;
+	/** How tall the visible area is, in px. */
+	height: () => number;
+	/** Scrolls by `px` (down when positive). */
+	scrollBy: (px: number) => void;
 }
 
 /**
@@ -158,6 +172,16 @@ export class VimStore {
 					return;
 				}
 				return this.#move(-1);
+			case 'next-section':
+				return this.#jump(1);
+			case 'previous-section':
+				return this.#jump(-1);
+			case 'bottom':
+				return this.#toBottom();
+			case 'half-page-down':
+				return this.#halfPage(1);
+			case 'half-page-up':
+				return this.#halfPage(-1);
 			case 'select':
 				return this.selecting ? this.stopSelecting() : this.#startSelecting();
 			case 'cancel':
@@ -289,7 +313,8 @@ export class VimStore {
 
 	/**
 	 * Keys on the tab bar: `h` / `l` switch tabs (the cursor stays here to keep going),
-	 * `j` goes to the first line, `u` undoes, Esc puts yanked lines back. Nothing else.
+	 * `j` goes to the first line and `G` to the last, `u` undoes, Esc puts yanked lines
+	 * back. Nothing else.
 	 */
 	#runOnTabs(command: Command) {
 		switch (command) {
@@ -305,6 +330,10 @@ export class VimStore {
 				if (lines.length) this.#cursor = place(lines, lines[0]);
 				return;
 			}
+			case 'bottom':
+				if (this.#options.idle?.()) return;
+				this.#onTabs = false;
+				return this.#toBottom();
 			case 'undo':
 				this.#options.undo?.();
 				return;
@@ -416,6 +445,34 @@ export class VimStore {
 
 	#move(delta: number) {
 		this.#cursor = move(this.#movableLines(), this.#cursor, delta);
+	}
+
+	/**
+	 * `}` / `{`: to the first line of the next / previous group. In select mode the cursor
+	 * stays in its group, so they go to its last / first line.
+	 */
+	#jump(delta: 1 | -1) {
+		this.#cursor = jump(this.#movableLines(), this.#cursor, this.#options.group ?? (() => ''), delta);
+	}
+
+	/** `G`: to the last line (in select mode, of the group). */
+	#toBottom() {
+		const lines = this.#movableLines();
+		if (lines.length) this.#cursor = place(lines, lines[lines.length - 1]);
+	}
+
+	/**
+	 * Ctrl+D / Ctrl+U: the cursor goes about half a screen down / up, and the page scrolls
+	 * as far, so the cursor keeps its place on screen (like vim).
+	 */
+	#halfPage(delta: 1 | -1) {
+		const screen = this.#options.screen;
+		const from = this.cursorId;
+		if (!screen || !from) return;
+		this.#cursor = pageMove(this.#movableLines(), this.#cursor, delta, screen.height() / 2, screen.top);
+		const before = screen.top(from);
+		const after = this.cursorId ? screen.top(this.cursorId) : null;
+		if (before !== null && after !== null) screen.scrollBy(after - before);
 	}
 
 	/** All lines, or in select mode just those in the anchor's group. */

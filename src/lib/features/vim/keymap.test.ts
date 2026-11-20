@@ -25,6 +25,21 @@ describe('match', () => {
 		expect(match(['z'], 'a')).toEqual({ command: 'fold', pending: [] });
 	});
 
+	it('jumps between sections with } and {', () => {
+		expect(match([], '}')).toEqual({ command: 'next-section', pending: [] });
+		expect(match([], '{')).toEqual({ command: 'previous-section', pending: [] });
+	});
+
+	it('goes to the bottom with G, half a page with Ctrl+D / Ctrl+U', () => {
+		expect(match([], 'G')).toEqual({ command: 'bottom', pending: [] });
+		expect(match(['g'], 'G')).toEqual({ command: 'bottom', pending: [] });
+		expect(match([], keyName('d', true))).toEqual({ command: 'half-page-down', pending: [] });
+		expect(match([], keyName('u', true))).toEqual({ command: 'half-page-up', pending: [] });
+		// Ctrl+d is not d (delete starts with d), and other Ctrl keys stay the browser's.
+		expect(match([], keyName('d', true)).pending).toEqual([]);
+		expect(match([], keyName('c', true))).toEqual({ command: null, pending: [] });
+	});
+
 	it('tells gt from gT and gg', () => {
 		expect(match(['g'], 't')).toEqual({ command: 'next-tab', pending: [] });
 		expect(match(['g'], 'T')).toEqual({ command: 'previous-tab', pending: [] });
@@ -44,5 +59,6 @@ describe('keyName', () => {
 		expect(keyName('j')).toBe('j');
 		expect(keyName('<')).toBe('<');
 		expect(keyName('Escape')).toBe('<Escape>');
+		expect(keyName('d', true)).toBe('<C-d>');
 	});
 });

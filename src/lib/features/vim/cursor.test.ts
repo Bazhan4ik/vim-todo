@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { move, place, resolve, span, START } from './cursor';
+import { jump, move, pageMove, place, resolve, span, START } from './cursor';
 
 const ids = ['a', 'b', 'c'];
 
@@ -44,6 +44,68 @@ describe('move', () => {
 
 	it('does nothing on an empty list', () => {
 		expect(move([], START, 1)).toEqual(START);
+	});
+});
+
+describe('jump', () => {
+	// Two tasks without a category, then categories A, B (empty) and C, each a title and its tasks.
+	const lines = ['u1', 'u2', 'A', 'a1', 'a2', 'B', 'C', 'c1'];
+	const group = (id: string) => (id.startsWith('u') ? '' : id[0].toUpperCase());
+	const from = (id: string, delta: 1 | -1) => jump(lines, place(lines, id), group, delta).id;
+
+	it('goes to the next title, from a title or any task under it', () => {
+		expect(from('u1', 1)).toBe('A');
+		expect(from('A', 1)).toBe('B');
+		expect(from('a2', 1)).toBe('B');
+		expect(from('B', 1)).toBe('C');
+	});
+
+	it('goes to the previous title, from a title or any task under it', () => {
+		expect(from('c1', -1)).toBe('B');
+		expect(from('C', -1)).toBe('B');
+		expect(from('a2', -1)).toBe('u1');
+		expect(from('A', -1)).toBe('u1');
+	});
+
+	it('stops at the first and last line', () => {
+		expect(from('C', 1)).toBe('c1');
+		expect(from('c1', 1)).toBe('c1');
+		expect(from('u2', -1)).toBe('u1');
+		expect(from('u1', -1)).toBe('u1');
+	});
+
+	it('does nothing on an empty list', () => {
+		expect(jump([], START, group, 1)).toEqual(START);
+	});
+});
+
+describe('pageMove', () => {
+	// Ten lines 40px apart, the cursor's on screen at 0; the 4th is folded away (not drawn).
+	const lines = ['l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9'];
+	const top = (id: string) => (id === 'l4' ? null : Number(id.slice(1)) * 40);
+	const from = (id: string, delta: 1 | -1, distance = 200) => pageMove(lines, place(lines, id), delta, distance, top).id;
+
+	it('goes to the line closest to that far down or up', () => {
+		expect(from('l0', 1)).toBe('l5');
+		expect(from('l1', 1, 90)).toBe('l3');
+		expect(from('l8', -1, 130)).toBe('l5');
+	});
+
+	it('skips lines that are not drawn; of two equally close, takes the nearer', () => {
+		expect(from('l0', 1, 160)).toBe('l3');
+		expect(from('l8', -1, 160)).toBe('l5');
+	});
+
+	it('moves at least one line, and stops at the ends', () => {
+		expect(from('l0', 1, 5)).toBe('l1');
+		expect(from('l7', 1)).toBe('l9');
+		expect(from('l9', 1)).toBe('l9');
+		expect(from('l1', -1)).toBe('l0');
+		expect(from('l0', -1)).toBe('l0');
+	});
+
+	it('does nothing on an empty list', () => {
+		expect(pageMove([], START, 1, 200, top)).toEqual(START);
 	});
 });
 

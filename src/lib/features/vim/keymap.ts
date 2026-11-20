@@ -13,6 +13,11 @@ export type Command =
 	| ActionCommand
 	| 'down'
 	| 'up'
+	| 'next-section'
+	| 'previous-section'
+	| 'bottom'
+	| 'half-page-down'
+	| 'half-page-up'
 	| 'edit'
 	| 'open-below'
 	| 'open-above'
@@ -30,12 +35,17 @@ export type Command =
 
 /**
  * Keys in vim notation: a character is itself (case matters, so "O" is Shift+o and ">"
- * is Shift+.), a named key is written `<Name>` using its `KeyboardEvent.key`. Several
- * keys in a row make a sequence, like ">>".
+ * is Shift+.), a named key is written `<Name>` using its `KeyboardEvent.key`, and Ctrl
+ * with a key is `<C-key>`. Several keys in a row make a sequence, like ">>".
  */
 export const KEYMAP: Record<string, Command> = {
 	j: 'down',
 	k: 'up',
+	'}': 'next-section',
+	'{': 'previous-section',
+	G: 'bottom',
+	'<C-d>': 'half-page-down',
+	'<C-u>': 'half-page-up',
 	h: 'left',
 	l: 'right',
 	i: 'edit',
@@ -68,18 +78,20 @@ const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
 
 /**
  * Whether a keydown is one we should look at: not typing in a field, not a browser/OS
- * shortcut, not an IME composition, and not a modifier pressed on its own (Shift on its
- * way to ">" must not break a `>>` sequence).
+ * shortcut (Cmd or Alt), not an IME composition, and not a modifier pressed on its own
+ * (Shift on its way to ">" must not break a `>>` sequence). Ctrl is let through for
+ * `<C-…>` keys; one that isn't bound keeps doing what the browser does with it.
  */
 export function isShortcutEvent(event: KeyboardEvent): boolean {
 	if (event.defaultPrevented || event.isComposing) return false;
-	if (event.ctrlKey || event.metaKey || event.altKey) return false;
+	if (event.metaKey || event.altKey) return false;
 	if (MODIFIER_KEYS.has(event.key)) return false;
 	return !isTypingTarget(event.target) && !document.querySelector('dialog[open]');
 }
 
-/** A `KeyboardEvent.key` in the notation used by `KEYMAP`. */
-export function keyName(key: string): string {
+/** A `KeyboardEvent.key` (with Ctrl held, or not) in the notation used by `KEYMAP`. */
+export function keyName(key: string, ctrl = false): string {
+	if (ctrl) return `<C-${key}>`;
 	return [...key].length === 1 ? key : `<${key}>`;
 }
 
