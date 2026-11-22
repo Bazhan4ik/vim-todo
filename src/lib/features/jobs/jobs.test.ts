@@ -178,4 +178,19 @@ describe('formatting', () => {
 			jobDetailLines(job('y', { applyUrl: 'https://a', priority: 2, outreach: { approach: null, message: 'Hi' }, source: 'LinkedIn' }))
 		).toEqual(['title', 'tags', 'note', 'outcome', 'apply', 'priority', 'message', 'found']);
 	});
+
+	it('puts your fields first, then what the job is and whether it fits', () => {
+		const full = job('z', {
+			company: 'Acme',
+			summary: 'Builds robots',
+			fit: 'You know ROS',
+			eligibility: 'Students',
+			skills: ['Python'],
+			applyUrl: 'https://a',
+			pay: { min: 20, max: 30, currency: 'USD', per: 'hour' }
+		});
+		expect(jobDetailLines(full)).toEqual(
+			['title', 'tags', 'note', 'outcome', 'company', 'summary', 'fit', 'eligibility', 'skills', 'apply', 'pay']
+		);
+	});
 });

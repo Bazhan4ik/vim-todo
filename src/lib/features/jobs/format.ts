@@ -62,17 +62,17 @@ export type JobDetailLine =
 	| 'tags'
 	| 'note'
 	| 'outcome'
+	| 'company'
+	| 'summary'
+	| 'fit'
+	| 'eligibility'
+	| 'skills'
 	| 'apply'
 	| 'deadline'
-	| 'company'
 	| 'where'
 	| 'when'
 	| 'pay'
 	| 'priority'
-	| 'fit'
-	| 'summary'
-	| 'skills'
-	| 'eligibility'
 	| 'materials'
 	| 'approach'
 	| 'message'
@@ -102,17 +102,17 @@ export function jobDetailLines(job: Job): JobDetailLine[] {
 		tags: true,
 		note: true,
 		outcome: true,
+		company: Boolean(job.company),
+		summary: Boolean(job.summary),
+		fit: Boolean(job.fit),
+		eligibility: Boolean(job.eligibility),
+		skills: job.skills.length > 0,
 		apply: Boolean(job.applyUrl),
 		deadline: Boolean(job.deadline || job.postedOn),
-		company: Boolean(job.company),
 		where: Boolean(formatWhere(job)),
 		when: Boolean(formatTiming(job)),
 		pay: job.pay !== null,
 		priority: job.priority !== null,
-		fit: Boolean(job.fit),
-		summary: Boolean(job.summary),
-		skills: job.skills.length > 0,
-		eligibility: Boolean(job.eligibility),
 		materials: job.materials.length > 0,
 		approach: Boolean(job.outreach?.approach),
 		message: Boolean(job.outreach?.message),
