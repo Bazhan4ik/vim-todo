@@ -145,7 +145,7 @@
 		},
 		switchTab,
 		idle: () => tab === 'calendar',
-		// Ctrl+D / Ctrl+U: the list scrolls with the window.
+		// H / L, Ctrl+D / Ctrl+U: the list scrolls with the window.
 		screen: windowScreen
 	});
 

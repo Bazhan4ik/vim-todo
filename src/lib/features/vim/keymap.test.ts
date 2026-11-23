@@ -31,6 +31,12 @@ describe('match', () => {
 		expect(match([], '{')).toEqual({ command: 'previous-section', pending: [] });
 	});
 
+	it('tells H and L from h and l', () => {
+		expect(match([], 'H')).toEqual({ command: 'screen-top', pending: [] });
+		expect(match([], 'L')).toEqual({ command: 'screen-bottom', pending: [] });
+		expect(match([], 'l')).toEqual({ command: 'right', pending: [] });
+	});
+
 	it('goes to the bottom with G, half a page with Ctrl+D / Ctrl+U', () => {
 		expect(match([], 'G')).toEqual({ command: 'bottom', pending: [] });
 		expect(match(['g'], 'G')).toEqual({ command: 'bottom', pending: [] });

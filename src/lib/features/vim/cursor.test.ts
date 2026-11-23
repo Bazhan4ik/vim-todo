@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { centerBy, jump, move, pageMove, place, resolve, revealBy, span, START } from './cursor';
+import { centerBy, jump, move, pageMove, place, resolve, revealBy, screenEdge, span, START } from './cursor';
 
 const ids = ['a', 'b', 'c'];
 
@@ -106,6 +106,39 @@ describe('pageMove', () => {
 
 	it('does nothing on an empty list', () => {
 		expect(pageMove([], START, 1, 200, top)).toEqual(START);
+	});
+});
+
+describe('screenEdge', () => {
+	// Lines 50px apart, 40px tall, on a 200px screen scrolled `y` down; l2 is folded away.
+	const lines = ['l0', 'l1', 'l2', 'l3', 'l4', 'l5'];
+	const at = (y: number) => (id: string) => {
+		const top = Number(id.slice(1)) * 50 - y;
+		return id === 'l2' ? null : { top, bottom: top + 40 };
+	};
+
+	it('finds the highest and lowest line wholly on screen', () => {
+		expect(screenEdge(lines, at(0), 200, 'top')).toBe('l0');
+		expect(screenEdge(lines, at(0), 200, 'bottom')).toBe('l3');
+	});
+
+	it('skips lines cut off at an edge, and lines not drawn', () => {
+		// l0 is at -20..20, l4 at 180..220.
+		expect(screenEdge(lines, at(20), 200, 'top')).toBe('l1');
+		expect(screenEdge(lines, at(20), 200, 'bottom')).toBe('l3');
+		// l1 at -10..30; l2 would be next but isn't drawn.
+		expect(screenEdge(lines, at(60), 200, 'top')).toBe('l3');
+	});
+
+	it('takes a line partly on screen when none is wholly', () => {
+		const tall = (id: string) => ({ top: id === 'a' ? -100 : 150, bottom: id === 'a' ? 150 : 400 });
+		expect(screenEdge(['a', 'b'], tall, 200, 'top')).toBe('a');
+		expect(screenEdge(['a', 'b'], tall, 200, 'bottom')).toBe('b');
+	});
+
+	it('is null when nothing is on screen', () => {
+		expect(screenEdge(lines, at(1000), 200, 'top')).toBeNull();
+		expect(screenEdge([], at(0), 200, 'bottom')).toBeNull();
 	});
 });
 

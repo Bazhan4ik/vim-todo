@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VimStore } from './vim.store.svelte';
+import type { Command } from './keymap';
 
 // A list "a, b, c" where only b and c have details, each with lines title, note, tags.
 function setup() {
@@ -512,5 +513,80 @@ describe('read only', () => {
 		expect(vim.detailCursorId).toBe('note');
 		expect(vim.detailEditingId).toBeNull();
 		expect(ran).toEqual(['refused']);
+	});
+});
+
+describe('H and L', () => {
+	// Lines 50px apart (40px tall) in sections a (l0, l1) and b (l2..l9); the window
+	// shows 200px, scrolled `scrollY` down. `press` runs a key, then reveals if the cursor
+	// moved, like VimKeys.
+	const ids = ['l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9'];
+	function setup(scrollY = 0) {
+		const page = { scrollY };
+		const vim = new VimStore({
+			lines: () => ids,
+			group: (id) => (Number(id[1]) < 2 ? 'a' : 'b'),
+			switchTab: () => {},
+			screen: {
+				box: (id) => ({ top: ids.indexOf(id) * 50 - page.scrollY, bottom: ids.indexOf(id) * 50 + 40 - page.scrollY }),
+				height: () => 200,
+				scrollBy: (px) => void (page.scrollY += px),
+				scrollToTop: () => void (page.scrollY = 0)
+			}
+		});
+		const press = (command: Command) => {
+			const before = { id: vim.cursorId, tabs: vim.tabsFocused };
+			vim.run(command);
+			if (vim.cursorId !== before.id || vim.tabsFocused !== before.tabs) vim.reveal();
+		};
+		return { vim, page, press };
+	}
+
+	it('go to the lowest and highest line on screen, without scrolling', () => {
+		const { vim, page, press } = setup();
+		press('screen-bottom');
+		// l3 (150-190) is within SCROLL_MARGIN_PX of the bottom, but stays where it is.
+		expect(vim.cursorId).toBe('l3');
+		expect(page.scrollY).toBe(0);
+		press('screen-top');
+		expect(vim.cursorId).toBe('l0');
+		expect(page.scrollY).toBe(0);
+	});
+
+	it('skip lines cut off at the edges of the window', () => {
+		// l2 is at -20..20 and l6 at 180..220.
+		const { vim, page, press } = setup(120);
+		press('screen-top');
+		expect(vim.cursorId).toBe('l3');
+		press('screen-bottom');
+		expect(vim.cursorId).toBe('l5');
+		press('screen-bottom');
+		expect(vim.cursorId).toBe('l5');
+		expect(page.scrollY).toBe(120);
+	});
+
+	it('leave the page to scroll as usual on the next move', () => {
+		const { vim, page, press } = setup();
+		press('screen-bottom');
+		press('down');
+		expect(vim.cursorId).toBe('l4');
+		// l4 (200-240) comes into view with the margin below it.
+		expect(page.scrollY).toBe(240 - (200 - 48));
+	});
+
+	it('stay in the section in select mode', () => {
+		const { vim, press } = setup();
+		press('select');
+		press('screen-bottom');
+		expect(vim.selectedIds).toEqual(['l0', 'l1']);
+	});
+
+	it('work from the tab bar', () => {
+		const { vim, page, press } = setup();
+		press('to-tabs');
+		press('screen-bottom');
+		expect(vim.tabsFocused).toBe(false);
+		expect(vim.cursorId).toBe('l3');
+		expect(page.scrollY).toBe(0);
 	});
 });

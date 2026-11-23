@@ -73,6 +73,31 @@ export function pageMove(
 	return best === null ? cursor : place(ids, best);
 }
 
+/**
+ * `H` (top) / `L` (bottom): the highest / lowest line wholly on a screen `height` tall, or
+ * if none is (lines taller than the screen), the one partly on it nearest that edge.
+ * `box` says where a line is, null if it isn't drawn. Null when no line is on screen.
+ */
+export function screenEdge(
+	ids: readonly string[],
+	box: (id: string) => Box | null,
+	height: number,
+	edge: 'top' | 'bottom'
+): string | null {
+	const shown = ids.flatMap((id) => {
+		const at = box(id);
+		return at && at.bottom > 0 && at.top < height ? [{ id, at }] : [];
+	});
+	const whole = shown.filter((line) => wholly(line.at, height));
+	const lines = whole.length ? whole : shown;
+	return (edge === 'top' ? lines[0] : lines.at(-1))?.id ?? null;
+}
+
+/** Whether a line at `box` is all on a screen `height` tall. */
+export function wholly(box: Box, height: number): boolean {
+	return box.top >= 0 && box.bottom <= height;
+}
+
 /** Where a line is on screen: px from the top of the visible area. */
 export interface Box {
 	top: number;

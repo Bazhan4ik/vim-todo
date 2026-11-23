@@ -17,6 +17,8 @@ export type Command =
 	| 'next-section'
 	| 'previous-section'
 	| 'bottom'
+	| 'screen-top'
+	| 'screen-bottom'
 	| 'half-page-down'
 	| 'half-page-up'
 	| 'center'
@@ -59,6 +61,8 @@ export const KEYMAP: Record<string, Command> = {
 	'}': 'next-section',
 	'{': 'previous-section',
 	G: 'bottom',
+	H: 'screen-top',
+	L: 'screen-bottom',
 	'<C-d>': 'half-page-down',
 	'<C-u>': 'half-page-up',
 	h: 'left',

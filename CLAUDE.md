@@ -72,10 +72,12 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   same `group` (the tasks without a category are one too). From a task, `{` goes to the
   previous category, not its own. In select mode they stop at the section's last / first
   line. On Upcoming everything is one group, so they only go to the bottom / top.
-- **Long jumps**: `G` goes to the last line (also from the tab bar). Ctrl+D / Ctrl+U (`<C-d>` /
+- **Long jumps**: `G` goes to the last line (also from the tab bar). `H` / `L` go to the
+  highest / lowest line wholly in the window (also from the tab bar) and don't scroll, even
+  into the margin (`screenEdge` in cursor.ts). Ctrl+D / Ctrl+U (`<C-d>` /
   `<C-u>` in the keymap; Ctrl keys reach the keymap, Cmd and Alt ones don't) move the cursor
   to the line about half a window down / up and scroll the window as far, so the cursor
-  keeps its place on screen. In select mode all three stay in the section.
+  keeps its place on screen. In select mode all of them stay in the section.
 - **The cursor stays on screen**: whenever it moves, `VimKeys` calls `VimStore.reveal()`, which
   scrolls its line into view with `SCROLL_MARGIN_PX` (keymap.ts) to spare, or to the top for
   the tab bar; `zz` centers it. Scrolling with the mouse is left alone. The list lines don't

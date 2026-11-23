@@ -8,16 +8,30 @@
 // tabs; the cursor stays on the same line if the new tab has it. With tabs, `k` on the
 // first line (or `gg` anywhere) puts the cursor on the tab bar, where `h` / `l` switch
 // tabs and `j` goes back down. `}` / `{` jump to the next / previous group of lines (the
-// page's sections), skipping the lines in between; `G` goes to the last line, and
-// Ctrl+D / Ctrl+U half a screen down / up. The page scrolls to keep the cursor on
-// screen (`reveal`), and `zz` centers it.
+// page's sections), skipping the lines in between; `G` goes to the last line, `H` / `L`
+// to the highest / lowest line on screen, and Ctrl+D / Ctrl+U half a screen down / up.
+// The page scrolls to keep the cursor on screen (`reveal`), and `zz` centers it.
 //
 // On a device that can only view (`readOnly`), the keys that would change something do
 // nothing; moving, folding, the details pane and the tabs still work.
 //
 // Knows nothing about tasks: the page gives it the line ids of both panes and the
 // actions to run on lines, and passes the cursor state into its components.
-import { centerBy, jump, move, pageMove, place, resolve, revealBy, span, START, type Box, type Cursor } from './cursor';
+import {
+	centerBy,
+	jump,
+	move,
+	pageMove,
+	place,
+	resolve,
+	revealBy,
+	screenEdge,
+	span,
+	START,
+	wholly,
+	type Box,
+	type Cursor
+} from './cursor';
 import { CHANGING_COMMANDS, REGISTER_TIMEOUT_MS, SCROLL_MARGIN_PX, type ActionCommand, type Command } from './keymap';
 
 /**
@@ -63,8 +77,8 @@ export interface VimOptions {
 	/** While true (a tab without a list), the cursor stays on the tab bar. */
 	idle?: () => boolean;
 	/**
-	 * Where lines are on screen, to keep the cursor there (`reveal`), for Ctrl+D / Ctrl+U
-	 * and `zz`. Without it they do nothing.
+	 * Where lines are on screen, to keep the cursor there (`reveal`), for `H` / `L`,
+	 * Ctrl+D / Ctrl+U and `zz`. Without it they do nothing.
 	 */
 	screen?: Screen;
 }
@@ -164,6 +178,9 @@ export class VimStore {
 	/** The details line being edited, if any. */
 	detailEditingId = $state<string | null>(null);
 
+	/** Set by `H` / `L`, whose line is in view already: the next `reveal` leaves the page be. */
+	#keepScroll = false;
+
 	#onTabs = $state(false);
 	/** The cursor is on the tab bar (the list cursor waits where it was). */
 	tabsFocused = $derived.by(() => this.#onTabs || !!this.#options.idle?.());
@@ -201,6 +218,10 @@ export class VimStore {
 				return this.#jump(-1);
 			case 'bottom':
 				return this.#toBottom();
+			case 'screen-top':
+				return this.#toScreenEdge('top');
+			case 'screen-bottom':
+				return this.#toScreenEdge('bottom');
 			case 'half-page-down':
 				return this.#halfPage(1);
 			case 'half-page-up':
@@ -256,6 +277,10 @@ export class VimStore {
 	 */
 	reveal() {
 		const screen = this.#options.screen;
+		if (this.#keepScroll) {
+			this.#keepScroll = false;
+			return;
+		}
 		if (!screen) return;
 		if (this.tabsFocused) return screen.scrollToTop();
 		const box = this.cursorId ? screen.box(this.cursorId) : null;
@@ -355,8 +380,8 @@ export class VimStore {
 
 	/**
 	 * Keys on the tab bar: `h` / `l` switch tabs (the cursor stays here to keep going),
-	 * `j` goes to the first line and `G` to the last, `u` undoes, Esc puts yanked lines
-	 * back. Nothing else.
+	 * `j` goes to the first line, `G` to the last and `H` / `L` to the highest / lowest
+	 * on screen, `u` undoes, Esc puts yanked lines back. Nothing else.
 	 */
 	#runOnTabs(command: Command) {
 		switch (command) {
@@ -376,6 +401,10 @@ export class VimStore {
 				if (this.#options.idle?.()) return;
 				this.#onTabs = false;
 				return this.#toBottom();
+			case 'screen-top':
+			case 'screen-bottom':
+				if (this.#options.idle?.()) return;
+				return this.#toScreenEdge(command === 'screen-top' ? 'top' : 'bottom');
 			case 'undo':
 				this.#options.undo?.();
 				return;
@@ -501,6 +530,22 @@ export class VimStore {
 	#toBottom() {
 		const lines = this.#movableLines();
 		if (lines.length) this.#cursor = place(lines, lines[lines.length - 1]);
+	}
+
+	/**
+	 * `H` / `L`: to the highest / lowest line on screen (in select mode, of the group). It
+	 * is in view already, so the page stays where it is, even if the line is closer to the
+	 * edge than SCROLL_MARGIN_PX (else each `H` would scroll up a little further).
+	 */
+	#toScreenEdge(edge: 'top' | 'bottom') {
+		const screen = this.#options.screen;
+		if (!screen) return;
+		const id = screenEdge(this.#movableLines(), screen.box, screen.height(), edge);
+		if (!id || (id === this.cursorId && !this.#onTabs)) return;
+		const box = screen.box(id);
+		this.#keepScroll = box !== null && wholly(box, screen.height());
+		this.#onTabs = false;
+		this.#cursor = place(this.#options.lines(), id);
 	}
 
 	/**
