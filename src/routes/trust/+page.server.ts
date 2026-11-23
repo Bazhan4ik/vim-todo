@@ -1,5 +1,5 @@
 // Trusting a device: enter TRUST_KEY once (or open /trust?key=...) and this browser
-// gets a long-lived cookie that lifts the write limits.
+// gets a long-lived cookie that lets it make changes (without it, it can only view).
 import { fail, redirect } from '@sveltejs/kit';
 import { recordFailedTrustAttempt, trustAttemptsExhausted } from '#lib/features/devices/guard.server.ts';
 import { forgetDevice, isCorrectKey, isTrustConfigured, trustDevice } from '#lib/features/devices/trust.server.ts';

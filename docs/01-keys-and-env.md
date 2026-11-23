@@ -9,7 +9,7 @@ They are declared in one place in the code: `src/env.ts`.
 | `MONGODB_URI` | **Required** | MongoDB connection string |
 | `MONGODB_DB` | Optional | Database name. Default `control_panel` |
 | `ORIGIN` | **Required in production** (not on Vercel) | Public URL of the app, e.g. `https://tasks.example.com` |
-| `TRUST_KEY` | Strongly recommended | Secret you type once per device to lift the write limits |
+| `TRUST_KEY` | **Required to make changes** | Secret you type once per device; other devices can only view |
 | `MCP_SECRET` | Needed for Claude | Secret part of the Claude connector URL |
 | `APP_TIMEZONE` | Recommended | Your timezone, e.g. `America/Chicago`. Default `UTC` |
 | `GOOGLE_CLIENT_ID` | Needed for calendar | Google OAuth client id |
@@ -45,8 +45,9 @@ openssl rand -hex 24
 ```
 
 - `TRUST_KEY`: open `https://your-domain/trust` on your laptop and phone, enter it once, and
-  that browser is remembered for two years. Without it set, *every* device is limited to
-  2 additions and 2 removals per hour, including yours.
+  that browser is remembered for two years. Only those browsers can change anything; every
+  other device can only view. Without it set, *every* device can only view, including yours
+  (Claude, through the connector, still can).
 - `MCP_SECRET`: becomes part of the connector URL `https://your-domain/mcp/<MCP_SECRET>`.
   Anyone holding that URL can read and edit your tasks, so treat it like a password.
   See [03-connect-claude.md](03-connect-claude.md).

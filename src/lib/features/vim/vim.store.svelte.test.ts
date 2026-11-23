@@ -447,3 +447,70 @@ describe('keeping the cursor on screen', () => {
 	});
 });
 
+
+describe('read only', () => {
+	// The list "a, b" with details on both, where only the note line changes anything.
+	function readOnlySetup() {
+		const ran: string[] = [];
+		const vim = new VimStore({
+			lines: () => ['a', 'b'],
+			actions: {
+				delete: (ids) => void ran.push(`delete ${ids}`),
+				toggle: (ids) => void ran.push(`toggle ${ids}`)
+			},
+			paste: () => void ran.push('paste'),
+			readOnly: () => void ran.push('refused'),
+			details: {
+				canOpen: () => true,
+				lines: () => ['note', 'link'],
+				clear: (id, line) => void ran.push(`clear ${id} ${line}`),
+				editable: (_id, line) => line === 'note'
+			}
+		});
+		return { vim, ran };
+	}
+
+	it('refuses the commands that change something, and keeps the list as it was', () => {
+		const { vim, ran } = readOnlySetup();
+		for (const command of ['delete', 'toggle', 'edit', 'open-below', 'open-above', 'yank', 'paste'] as const) {
+			vim.run(command);
+		}
+		expect(ran).toEqual(Array(7).fill('refused'));
+		expect(vim.renamingId).toBeNull();
+		expect(vim.draft).toBeNull();
+		expect(vim.register).toBeNull();
+	});
+
+	it('still moves, selects and opens the details', () => {
+		const { vim, ran } = readOnlySetup();
+		vim.run('down');
+		expect(vim.cursorId).toBe('b');
+		vim.run('select');
+		expect(vim.selecting).toBe(true);
+		vim.run('cancel');
+		vim.run('right');
+		expect(vim.openedId).toBe('b');
+		expect(ran).toEqual([]);
+	});
+
+	it('in the details, refuses editing and clearing a line that changes something, not a link', () => {
+		const { vim, ran } = readOnlySetup();
+		vim.run('right');
+		vim.run('edit');
+		expect(vim.detailEditingId).toBeNull();
+		vim.run('delete');
+		vim.run('down');
+		vim.run('toggle');
+		expect(vim.detailEditingId).toBe('link');
+		expect(ran).toEqual(['refused', 'refused']);
+	});
+
+	it('refuses a click on a line that changes something', () => {
+		const { vim, ran } = readOnlySetup();
+		vim.run('right');
+		vim.editDetail('note');
+		expect(vim.detailCursorId).toBe('note');
+		expect(vim.detailEditingId).toBeNull();
+		expect(ran).toEqual(['refused']);
+	});
+});

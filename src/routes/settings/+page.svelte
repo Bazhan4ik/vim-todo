@@ -18,12 +18,12 @@
 
 <section>
 	<h2>Categories</h2>
-	<CategoryManager store={categories} />
+	<CategoryManager store={categories} readOnly={!data.device.trusted} />
 </section>
 
 <section>
 	<h2>Google Calendar</h2>
-	<CalendarSettings status={data.calendar} message={data.calendarMessage} />
+	<CalendarSettings status={data.calendar} message={data.calendarMessage} readOnly={!data.device.trusted} />
 </section>
 
 <section>

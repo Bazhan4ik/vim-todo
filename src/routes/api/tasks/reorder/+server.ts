@@ -5,8 +5,8 @@ import { reorderSchema } from '#lib/features/tasks/types.ts';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async (event) => {
+	guard(event);
 	const { ids, assign } = await readJson(event.request, reorderSchema);
-	await guard(event, 'edit');
 	if (assign) await assignCategory(assign.taskIds, assign.categoryId);
 	await reorderTasks(ids);
 	return new Response(null, { status: 204 });

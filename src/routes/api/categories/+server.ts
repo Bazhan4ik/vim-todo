@@ -9,9 +9,8 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async () => json(await listCategories());
 
 export const POST: RequestHandler = async (event) => {
+	guard(event);
 	const { name, after, taskIds } = await readJson(event.request, categoryCreateSchema);
-	await guard(event, 'create');
-	if (taskIds.length) await guard(event, 'edit');
 	const category = await createCategory(name, after);
 	await assignCategory(taskIds, category.id);
 	return json(category, { status: 201 });

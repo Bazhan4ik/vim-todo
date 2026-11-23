@@ -12,10 +12,13 @@
 // Ctrl+D / Ctrl+U half a screen down / up. The page scrolls to keep the cursor on
 // screen (`reveal`), and `zz` centers it.
 //
+// On a device that can only view (`readOnly`), the keys that would change something do
+// nothing; moving, folding, the details pane and the tabs still work.
+//
 // Knows nothing about tasks: the page gives it the line ids of both panes and the
 // actions to run on lines, and passes the cursor state into its components.
 import { centerBy, jump, move, pageMove, place, resolve, revealBy, span, START, type Box, type Cursor } from './cursor';
-import { REGISTER_TIMEOUT_MS, SCROLL_MARGIN_PX, type ActionCommand, type Command } from './keymap';
+import { CHANGING_COMMANDS, REGISTER_TIMEOUT_MS, SCROLL_MARGIN_PX, type ActionCommand, type Command } from './keymap';
 
 /**
  * Runs a command on `ids`, the lines it applies to in list order: the selected lines in
@@ -43,6 +46,11 @@ export interface VimOptions {
 	paste?: (registerIds: string[], targetId: string | null) => Promise<string | null | false | void> | void;
 	/** `u`: undo the last change. */
 	undo?: () => unknown;
+	/**
+	 * Set on a device that can only view: called instead of any command that would change
+	 * something (`CHANGING_COMMANDS`, editing or clearing a details line), e.g. to say why.
+	 */
+	readOnly?: () => void;
 	/** The details pane. Without it, `l` and `h` do nothing. */
 	details?: DetailsOptions;
 	/** Folding (`za`). Without it, `za` does nothing. */
@@ -101,6 +109,11 @@ export interface DetailsOptions {
 	start?: (openedId: string) => string;
 	/** `dd` on details line `line` of list line `openedId`: e.g. empty that property. */
 	clear?: (openedId: string, line: string) => unknown;
+	/**
+	 * Whether editing details line `line` changes something; default every line does.
+	 * With `readOnly`, the other lines still "edit" (e.g. a link line opens its link).
+	 */
+	editable?: (openedId: string, line: string) => boolean;
 }
 
 export class VimStore {
@@ -167,6 +180,7 @@ export class VimStore {
 		if (command === 'to-tabs') return this.#toTabs();
 		if (this.tabsFocused) return this.#runOnTabs(command);
 		if (this.openedId) return this.#runInDetails(command);
+		if (this.#options.readOnly && CHANGING_COMMANDS.has(command)) return this.#options.readOnly();
 		switch (command) {
 			case 'right':
 				return this.#openDetails(this.cursorId);
@@ -257,6 +271,8 @@ export class VimStore {
 	/** Starts editing a details line (`i`, Enter, or a click). */
 	editDetail(id: string) {
 		this.pickDetail(id);
+		const { readOnly, details } = this.#options;
+		if (readOnly && this.openedId && (details?.editable?.(this.openedId, id) ?? true)) return readOnly();
 		this.detailEditingId = id;
 	}
 
@@ -325,7 +341,9 @@ export class VimStore {
 				if (this.detailCursorId) this.editDetail(this.detailCursorId);
 				return;
 			case 'delete':
-				if (this.detailCursorId) this.#options.details!.clear?.(this.openedId!, this.detailCursorId);
+				if (!this.detailCursorId) return;
+				if (this.#options.readOnly) return this.#options.readOnly();
+				this.#options.details!.clear?.(this.openedId!, this.detailCursorId);
 				return;
 			case 'left':
 				return this.closeDetails();

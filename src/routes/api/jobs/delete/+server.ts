@@ -7,7 +7,7 @@ import type { RequestHandler } from './$types';
 
 // Several jobs out of the list in one request (they stay stored, see deleteJobs).
 export const POST: RequestHandler = async (event) => {
+	guard(event);
 	const { ids } = await readJson(event.request, jobIdsSchema);
-	await guard(event, 'delete', ids.length);
 	return json({ deleted: await deleteJobs(ids) });
 };

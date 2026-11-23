@@ -13,6 +13,7 @@
 		store,
 		now,
 		tz,
+		readOnly,
 		cursorId = null,
 		selectedIds,
 		hiddenIds,
@@ -27,6 +28,8 @@
 		store: TasksStore;
 		now: number | null;
 		tz: string;
+		/** Set on a device that can only view: a click on a box calls it instead of ticking it. */
+		readOnly?: () => void;
 		/** The focused line; highlights a subtask when it is one of this task's. */
 		cursorId?: string | null;
 		/** Selected lines; highlights this task's subtasks that are among them. */
@@ -64,6 +67,13 @@
 	function toggleSubtask(id: string, done: boolean) {
 		store.setDone({ taskIds: [], subtasks: [{ parentId: task.id, subtaskIds: [id] }], done });
 	}
+
+	// On a device that can only view, a click on a box doesn't tick it.
+	function refuse(event: MouseEvent) {
+		if (!readOnly) return;
+		event.preventDefault();
+		readOnly();
+	}
 </script>
 
 <div class="row" class:done={task.done} data-line={task.id}>
@@ -72,6 +82,7 @@
 		class="check"
 		checked={task.done}
 		aria-label="Mark {task.title} as {task.done ? 'not done' : 'done'}"
+		onclick={refuse}
 		onchange={(e) => store.setDone({ taskIds: [task.id], subtasks: [], done: e.currentTarget.checked })}
 	/>
 
@@ -120,6 +131,7 @@
 								class="check"
 								checked={sub.done}
 								aria-label="Mark {sub.title} as {sub.done ? 'not done' : 'done'}"
+								onclick={refuse}
 								onchange={(e) => toggleSubtask(sub.id, e.currentTarget.checked)}
 							/>
 							<span class="sub-title">

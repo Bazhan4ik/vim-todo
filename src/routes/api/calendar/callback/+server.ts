@@ -5,7 +5,7 @@ import { guard } from '#lib/features/devices/guard.server.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async (event) => {
-	await guard(event, 'admin');
+	guard(event);
 	const { url, cookies } = event;
 	const expected = cookies.get('cp_oauth_state');
 	cookies.delete('cp_oauth_state', { path: '/api/calendar' });

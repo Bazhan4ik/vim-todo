@@ -7,8 +7,8 @@ import { clearCategory, deleteTasksInCategory } from '#lib/features/tasks/tasks.
 import type { RequestHandler } from './$types';
 
 export const PATCH: RequestHandler = async (event) => {
+	guard(event);
 	const { name } = await readJson(event.request, categoryInputSchema);
-	await guard(event, 'edit');
 	const category = await renameCategory(event.params.id, name);
 	if (!category) notFound('Category');
 	return json(category);
@@ -17,7 +17,7 @@ export const PATCH: RequestHandler = async (event) => {
 // `?tasks=delete` also moves the category's tasks to the trash (deleting a title in the
 // list); otherwise they stay, without a category (settings page).
 export const DELETE: RequestHandler = async (event) => {
-	await guard(event, 'admin');
+	guard(event);
 	const category = await deleteCategory(event.params.id);
 	if (!category) notFound('Category');
 	const withTasks = event.url.searchParams.get('tasks') === 'delete';

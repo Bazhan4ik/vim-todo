@@ -8,7 +8,7 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async () => json(await listTasks());
 
 export const POST: RequestHandler = async (event) => {
+	guard(event);
 	const input = await readJson(event.request, taskCreateSchema);
-	await guard(event, 'create', 1 + input.subtasks.length);
 	return json(await createTask(input), { status: 201 });
 };

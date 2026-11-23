@@ -15,6 +15,7 @@
 		store,
 		now,
 		tz,
+		readOnly,
 		cursorId = null,
 		selectedIds,
 		hiddenIds,
@@ -27,6 +28,8 @@
 		store: JobsStore;
 		now: number | null;
 		tz: string;
+		/** Set on a device that can only view: a click on a box calls it instead of ticking it. */
+		readOnly?: () => void;
 		/** The focused line; highlights a subtask when it is one of this job's. */
 		cursorId?: string | null;
 		selectedIds?: ReadonlySet<string>;
@@ -57,6 +60,13 @@
 	function toggleSubtask(id: string, done: boolean) {
 		store.setApplied({ jobIds: [], subtasks: [{ jobId: job.id, subtaskIds: [id] }], done });
 	}
+
+	// On a device that can only view, a click on a box doesn't tick it.
+	function refuse(event: MouseEvent) {
+		if (!readOnly) return;
+		event.preventDefault();
+		readOnly();
+	}
 </script>
 
 <div class="row" class:done={job.applied} data-line={job.id}>
@@ -65,6 +75,7 @@
 		class="check"
 		checked={job.applied}
 		aria-label="Mark {job.title} as {job.applied ? 'not applied' : 'applied'}"
+		onclick={refuse}
 		onchange={(e) => store.setApplied({ jobIds: [job.id], subtasks: [], done: e.currentTarget.checked })}
 	/>
 
@@ -105,6 +116,7 @@
 								class="check"
 								checked={sub.done}
 								aria-label="Mark {sub.title} as {sub.done ? 'not done' : 'done'}"
+								onclick={refuse}
 								onchange={(e) => toggleSubtask(sub.id, e.currentTarget.checked)}
 							/>
 							<span class="sub-title">

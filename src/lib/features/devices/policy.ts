@@ -1,15 +1,11 @@
-// The rules for unrecognized devices. Change the numbers here.
+// Who can change what. Change the numbers here.
 //
-// The app has no login. A device becomes "trusted" by entering TRUST_KEY once at /trust.
-// Every other device shares one budget per action, so wiping or flooding the list
-// from an unknown browser is not possible: at most 2 items can be added and 2 removed
-// per hour by all unrecognized devices combined.
+// The app has no accounts. A device becomes "trusted" by entering TRUST_KEY once at /trust,
+// which gives it a signed cookie (trust.server.ts). Every other device can only view: the
+// server refuses its writes (`guard`), and the list page doesn't offer them.
 
-export const UNTRUSTED_LIMITS = {
-	create: { max: 2, windowMinutes: 60 },
-	delete: { max: 2, windowMinutes: 60 },
-	edit: { max: 30, windowMinutes: 60 }
-} as const;
+/** What an untrusted device is told when it tries to change something. */
+export const READ_ONLY_MESSAGE = 'This device can only view. Enter the trust key at /trust to make changes.';
 
 /** Wrong keys accepted at /trust before it locks for the rest of the window. */
 export const TRUST_ATTEMPTS = { max: 8, windowMinutes: 60 } as const;

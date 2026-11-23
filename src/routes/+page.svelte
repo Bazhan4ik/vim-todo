@@ -12,14 +12,16 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Clock } from '#lib/core/clock.svelte.ts';
+	import { notify } from '#lib/core/notify.svelte.ts';
 	import { clearUndo, undo } from '#lib/core/undo.svelte.ts';
 	import { MINUTE } from '#lib/core/time.ts';
 	import Tabs from '#lib/core/ui/Tabs.svelte';
 	import { CategoriesStore } from '#lib/features/categories/categories.store.svelte.ts';
+	import { READ_ONLY_MESSAGE } from '#lib/features/devices/policy.ts';
 	import DeviceBanner from '#lib/features/devices/ui/DeviceBanner.svelte';
 	import { ImportanceStore } from '#lib/features/importance/importance.store.svelte.ts';
 	import ImportanceNote from '#lib/features/importance/ui/ImportanceNote.svelte';
-	import { jobDetailLines } from '#lib/features/jobs/format.ts';
+	import { isEditable, jobDetailLines, type JobDetailLine } from '#lib/features/jobs/format.ts';
 	import { JobsStore } from '#lib/features/jobs/jobs.store.svelte.ts';
 	import JobDetails from '#lib/features/jobs/ui/JobDetails.svelte';
 	import JobList from '#lib/features/jobs/ui/JobList.svelte';
@@ -63,6 +65,11 @@
 	const jobs = new JobsStore(data.jobs);
 	const importance = new ImportanceStore();
 	const clock = new Clock();
+
+	// A device that isn't trusted can only look: the keys that change something say so
+	// instead (the server refuses its changes anyway).
+	// svelte-ignore state_referenced_locally
+	const readOnly = data.device.trusted ? undefined : () => notify(READ_ONLY_MESSAGE);
 
 	const TABS = [
 		{ id: 'list', label: 'List' },
@@ -113,6 +120,7 @@
 		actions: listActions(context),
 		paste: listPaste(context),
 		undo: () => undo(),
+		readOnly,
 		// `l` on a task or subtask opens its details: the title, then each property.
 		details: {
 			canOpen: (id) => detailOwner(id) !== null,
@@ -169,6 +177,7 @@
 		actions: jobActions(jobContext),
 		paste: jobPaste(jobContext),
 		undo: () => undo(),
+		readOnly,
 		// `l` on a job: its title, your fields, then the posting.
 		details: {
 			canOpen: (id) => jobView.lines.some((l) => l.id === id && l.kind === 'job'),
@@ -177,7 +186,12 @@
 				return job ? jobDetailLines(job) : ['title'];
 			},
 			start: () => 'tags',
-			clear: (id, line) => jobs.clearField(id, line)
+			clear: (id, line) => jobs.clearField(id, line),
+			// The posting's lines only open a link or copy the message.
+			editable: (id, line) => {
+				const job = jobs.get(id);
+				return !job || isEditable(job, line as JobDetailLine);
+			}
 		},
 		// za: a job folds its subtasks (not remembered across reloads).
 		folds: {
@@ -261,6 +275,7 @@
 				store={jobs}
 				now={clock.now}
 				tz={clock.tz}
+				{readOnly}
 				cursorId={jobsVim.tabsFocused ? null : jobsVim.cursorId}
 				selectedIds={jobSelected}
 				hiddenIds={jobHidden}
@@ -305,6 +320,7 @@
 				store={tasks}
 				now={clock.now}
 				tz={clock.tz}
+				{readOnly}
 				cursorId={vim.tabsFocused ? null : vim.cursorId}
 				{selectedIds}
 				{hiddenIds}

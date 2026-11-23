@@ -13,6 +13,7 @@
 		store,
 		now,
 		tz,
+		readOnly,
 		cursorId = null,
 		selectedIds,
 		hiddenIds,
@@ -31,6 +32,8 @@
 		store: JobsStore;
 		now: number | null;
 		tz: string;
+		/** Set on a device that can only view: a click on a box calls it instead of ticking it. */
+		readOnly?: () => void;
 		cursorId?: string | null;
 		selectedIds?: ReadonlySet<string>;
 		/** Subtask ids not to show. */
@@ -97,6 +100,7 @@
 					{store}
 					{now}
 					{tz}
+					{readOnly}
 					{cursorId}
 					{selectedIds}
 					{hiddenIds}

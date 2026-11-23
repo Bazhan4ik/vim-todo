@@ -138,11 +138,11 @@ You asked for a site that opens without logging in, so be aware of what that imp
 - **Anyone who knows the address can read your tasks** and the importance notes derived
   from your calendar (not the calendar events themselves). The pages ask search engines not
   to index them, but the address is not a secret. Don't put private details in task titles.
-- **Unrecognized devices are rate-limited, all together**: 2 additions and 2 removals per
-  hour (subtasks count too), and 30 edits per hour. They cannot touch the calendar
-  connection, see the Claude connector URL, delete categories, or view the trash.
-  The numbers are in `src/lib/features/devices/policy.ts`.
+- **Devices that haven't entered `TRUST_KEY` can only view.** The server refuses every
+  change they send (403), and the page doesn't offer them: no adding, editing, ticking,
+  moving or deleting, no calendar connection, no connector URL, no trash. After 8 wrong keys
+  in an hour, `/trust` locks for the rest of the hour (`src/lib/features/devices/policy.ts`).
 - **Deleted tasks are kept for 30 days** and can be restored from Settings on a trusted
-  device, so even the allowed damage is reversible.
+  device.
 - If you later want real privacy, the simplest upgrade is to put the site behind your
   proxy's access control (e.g. Cloudflare Access) while leaving `/mcp/*` reachable for Claude.

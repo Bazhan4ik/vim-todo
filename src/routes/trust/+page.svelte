@@ -19,8 +19,8 @@
 		</p>
 	{:else}
 		<p class="muted">
-			Enter your trust key once. This browser will then be remembered and the limits for
-			unrecognized devices won't apply to it.
+			Enter your trust key once. This browser will then be remembered and can make changes;
+			without it, it can only view.
 		</p>
 		<form method="POST" action="?/trust">
 			<input class="field" type="password" name="key" placeholder="Trust key" aria-label="Trust key" autocomplete="off" required />

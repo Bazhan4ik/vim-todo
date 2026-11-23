@@ -7,7 +7,7 @@ import type { RequestHandler } from './$types';
 
 // Several tasks out of the trash in one request (Undo of a bulk delete).
 export const POST: RequestHandler = async (event) => {
+	guard(event);
 	const { ids } = await readJson(event.request, restoreManySchema);
-	await guard(event, 'edit');
 	return json(await restoreTasks(ids));
 };

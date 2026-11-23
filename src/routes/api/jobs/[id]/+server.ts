@@ -13,21 +13,8 @@ export const GET: RequestHandler = async ({ params }) => {
 };
 
 export const PATCH: RequestHandler = async (event) => {
+	guard(event);
 	const patch = await readJson(event.request, jobPatchSchema);
-
-	if (!event.locals.device.trusted) {
-		// Adding or removing subtasks counts against the same budgets as whole jobs.
-		const found = await getJob(event.params.id);
-		if (!found) notFound('Job');
-		if (patch.subtasks) {
-			const before = new Set(found.job.subtasks.map((s) => s.id));
-			const after = new Set(patch.subtasks.map((s) => s.id));
-			await guard(event, 'create', [...after].filter((id) => !before.has(id)).length);
-			await guard(event, 'delete', [...before].filter((id) => !after.has(id)).length);
-		}
-		await guard(event, 'edit');
-	}
-
 	const job = await updateJob(event.params.id, patch);
 	if (!job) notFound('Job');
 	return json(job);

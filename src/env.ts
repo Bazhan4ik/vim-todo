@@ -20,7 +20,7 @@ export const variables = defineEnvVars({
 		schema: (value) => value?.trim() || 'UTC'
 	},
 	TRUST_KEY: {
-		description: 'Secret entered once per device at /trust to lift the write limits.',
+		description: 'Secret entered once per device at /trust; only those devices can make changes.',
 		schema: optional
 	},
 	MCP_SECRET: {

@@ -6,8 +6,8 @@ import type { RequestHandler } from './$types';
 
 // Removes jobs you added for good: used to undo adding them.
 export const POST: RequestHandler = async (event) => {
+	guard(event);
 	const { ids } = await readJson(event.request, jobIdsSchema);
-	await guard(event, 'delete', ids.length);
 	await discardJobs(ids);
 	return new Response(null, { status: 204 });
 };

@@ -5,7 +5,7 @@ import { guard } from '#lib/features/devices/guard.server.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async (event) => {
-	await guard(event, 'admin');
+	guard(event);
 	const state = crypto.randomUUID();
 	event.cookies.set('cp_oauth_state', state, { path: '/api/calendar', httpOnly: true, sameSite: 'lax', maxAge: 600 });
 	// SvelteKit refuses redirects that leave the site unless the destination is allowed here.

@@ -7,7 +7,7 @@ import type { RequestHandler } from './$types';
 
 // Deleted jobs back in the list (Undo).
 export const POST: RequestHandler = async (event) => {
+	guard(event);
 	const { ids } = await readJson(event.request, jobIdsSchema);
-	await guard(event, 'edit');
 	return json(await restoreJobs(ids));
 };

@@ -6,9 +6,8 @@ import { unnestSchema } from '#lib/features/tasks/types.ts';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async (event) => {
+	guard(event);
 	const { parentId, subtaskIds, tasks } = await readJson(event.request, unnestSchema);
-	await guard(event, 'create', tasks?.length ?? subtaskIds.length);
-	await guard(event, 'edit');
 	const result = await unnestSubtasks(parentId, subtaskIds, tasks);
 	if (!result) notFound('Subtask');
 	return json(result);

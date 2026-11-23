@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { UNTRUSTED_LIMITS } from '../policy';
 	import type { DeviceIdentity } from '../types';
 
 	let { device }: { device: DeviceIdentity } = $props();
@@ -7,9 +6,8 @@
 
 {#if !device.trusted}
 	<p class="banner">
-		This device isn't recognized, so it can add {UNTRUSTED_LIMITS.create.max} and remove
-		{UNTRUSTED_LIMITS.delete.max} items per hour.
-		<a href="/trust">Trust this device</a>
+		This device can only view the list.
+		<a href="/trust">Enter the trust key</a> to make changes.
 	</p>
 {/if}
 

@@ -18,6 +18,7 @@
 		store,
 		now,
 		tz,
+		readOnly,
 		note,
 		prefix,
 		cursorId = null,
@@ -40,6 +41,8 @@
 		store: TasksStore;
 		now: number | null;
 		tz: string;
+		/** Set on a device that can only view: a click on a box calls it instead of ticking it. */
+		readOnly?: () => void;
 		/** Rendered under a task's title (e.g. the importance note). */
 		note?: Snippet<[Task]>;
 		/** Shown before a task's title, e.g. its category on a list without category titles. */
@@ -185,6 +188,7 @@
 						{store}
 						{now}
 						{tz}
+						{readOnly}
 						{note}
 						prefix={prefix?.(task) ?? null}
 						{cursorId}

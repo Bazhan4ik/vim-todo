@@ -4,7 +4,16 @@
 	import { notifyError } from '#lib/core/notify.svelte.ts';
 	import type { CalendarStatus } from '../types';
 
-	let { status, message }: { status: CalendarStatus; message: string | null } = $props();
+	let {
+		status,
+		message,
+		readOnly = false
+	}: {
+		status: CalendarStatus;
+		message: string | null;
+		/** On a device that can only view: no Connect / Disconnect. */
+		readOnly?: boolean;
+	} = $props();
 
 	async function disconnect() {
 		try {
@@ -33,13 +42,13 @@
 	{#if status.error}
 		<p class="problem">Last sync failed: {status.error} Try disconnecting and connecting again.</p>
 	{/if}
-	<button type="button" class="button" onclick={disconnect}>Disconnect</button>
+	{#if !readOnly}<button type="button" class="button" onclick={disconnect}>Disconnect</button>{/if}
 {:else}
 	<p class="muted">
 		Connect your calendar (read-only) so the app can tell how much free time you have before each
 		deadline.
 	</p>
-	<a class="button primary" href="/api/calendar/connect">Connect Google Calendar</a>
+	{#if !readOnly}<a class="button primary" href="/api/calendar/connect">Connect Google Calendar</a>{/if}
 {/if}
 
 <style>

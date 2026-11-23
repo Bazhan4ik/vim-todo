@@ -1,13 +1,14 @@
 // Which keys run which command.
 //
 // To add a shortcut that changes tasks (delete, mark done, ...): add its name to
-// `ActionCommand` and its keys to `KEYMAP`, then give the page's VimStore an action of
+// `ACTION_COMMANDS` and its keys to `KEYMAP`, then give the page's VimStore an action of
 // that name. Actions get the lines they apply to (the selection in select mode, else
 // the cursor's line), so they work in both modes with no extra code.
 // Cursor and mode commands are handled in `VimStore.run`.
 
 /** Commands that change tasks; implemented by the page, see `VimOptions.actions`. */
-export type ActionCommand = 'indent' | 'outdent' | 'delete' | 'toggle';
+export const ACTION_COMMANDS = ['indent', 'outdent', 'delete', 'toggle'] as const;
+export type ActionCommand = (typeof ACTION_COMMANDS)[number];
 
 export type Command =
 	| ActionCommand
@@ -33,6 +34,19 @@ export type Command =
 	| 'next-tab'
 	| 'previous-tab'
 	| 'to-tabs';
+
+/**
+ * The list commands that change something (`y` too: it only leads to `p`). A device that
+ * can only view doesn't run them, see `VimOptions.readOnly`.
+ */
+export const CHANGING_COMMANDS: ReadonlySet<Command> = new Set<Command>([
+	...ACTION_COMMANDS,
+	'edit',
+	'open-below',
+	'open-above',
+	'yank',
+	'paste'
+]);
 
 /**
  * Keys in vim notation: a character is itself (case matters, so "O" is Shift+o and ">"

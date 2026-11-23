@@ -1,10 +1,4 @@
 export interface DeviceIdentity {
-	/** True once this browser has been approved at /trust. */
+	/** True once this browser has been approved at /trust. Only trusted devices can make changes. */
 	trusted: boolean;
 }
-
-/**
- * What a request is trying to do, for the purposes of write limits.
- * `admin` actions are never available to unrecognized devices.
- */
-export type GuardAction = 'create' | 'delete' | 'edit' | 'admin';

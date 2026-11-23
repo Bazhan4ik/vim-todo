@@ -31,7 +31,7 @@ open its folder; to remove one, delete the folder and the few lines that referen
 | Claude connector (MCP) | `features/claude/` | `mcp.server.ts` (endpoint), `tools.server.ts`, `prompts.server.ts`, `brief.server.ts` (the "get me started" instructions), `context.server.ts` (shared lookups/formatting), `link.ts`, `ui/` |
 | Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (keys and sequences like `>>` → command; add shortcuts here), `cursor.ts` (pure cursor movement and ranges), `vim.store.svelte.ts` (where the cursor is: the list, the details pane or the tab bar; select mode, register, folds, renaming, draft), `folds.ts` (folds remembered per device in a cookie), `screen.ts` (where lines are on screen, by their `data-line`: keeping the cursor in view, Ctrl+D / Ctrl+U, `zz`), `ui/VimKeys.svelte` (window key listener), `ui/VimStatus.svelte` (select / yanked badge) |
 | Job positions (the Jobs tab) | `features/jobs/` | `types.ts` (the job shape, `readJob`: reads searcher documents leniently, `sortJobs`, zod for what the app writes), `jobs.repo.server.ts` (only writes your fields, see docs/job-schema.md), `jobs.store.svelte.ts` (browser state, optimistic, undo), `view.ts` (pure: jobs as lines + subtasks, and what each vim command does to them), `format.ts` (pure: pay, deadline, the details pane's lines), `ui/` (`JobList`, `JobRow`, `JobDetails`; they reuse the task list's `DraftRow`, `RenameInput`, tag chips and detail editors) |
-| Trusted devices + write limits | `features/devices/` | `policy.ts` (the limits), `trust.server.ts` (cookie), `guard.server.ts` (`guard(event, action, count)`), `ui/` |
+| Trusted devices (everyone else can only view) | `features/devices/` | `policy.ts` (the read-only message, /trust attempts), `trust.server.ts` (cookie: an HMAC of `TRUST_KEY`), `guard.server.ts` (`guard(event)`: 403 unless trusted), `ui/` |
 
 Shared infrastructure is in `src/lib/core/`: `db.server.ts` (the one Mongo connection,
 `collection(name, setup)`), `settings.server.ts` (key/value store), `http.server.ts`
@@ -135,8 +135,12 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   page and passed down as a prop.
 - **Ids** are string UUIDs (`_id` in Mongo, `id` everywhere else). Dates are `Date` in
   Mongo and ISO strings outside the repo.
-- **Every mutating route calls `guard(event, 'create' | 'delete' | 'edit' | 'admin')`.**
-  A new write endpoint without it bypasses the untrusted-device limits.
+- **Every mutating route calls `guard(event)` first** (before reading the body). Only
+  trusted devices may write; a new write endpoint without it lets anyone change data.
+  The list page is read-only on other devices too: both `VimStore`s get `readOnly` (the
+  keys in `CHANGING_COMMANDS`, editing and clearing details lines refuse with a toast;
+  `details.editable` says which details lines change nothing, e.g. a job's links) and the
+  lists get it for their boxes. A new key that changes something goes in `CHANGING_COMMANDS`.
 - **Time**: never use `Date#getHours()` and friends on the server; use `core/time.ts` with an
   explicit timezone. Anything that renders "today/tomorrow" does so client-side from `Clock`.
 - **Due dates are calendar values, not instants**: `properties.dueDate` ("2026-11-20") and

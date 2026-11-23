@@ -1,10 +1,9 @@
-// Write limits for unrecognized devices. Every mutating route calls `guard()` first.
-// Usage is recorded in the `guard_events` collection (auto-expiring).
+// Only trusted devices can change anything. Every mutating route calls `guard()` first.
+// Failed /trust attempts are recorded in the `guard_events` collection (auto-expiring).
 import { error, type RequestEvent } from '@sveltejs/kit';
 import { collection } from '#lib/core/db.server.ts';
 import { MINUTE } from '#lib/core/time.ts';
-import { TRUST_ATTEMPTS, UNTRUSTED_LIMITS } from './policy';
-import type { GuardAction } from './types';
+import { READ_ONLY_MESSAGE, TRUST_ATTEMPTS } from './policy';
 
 interface GuardEventDoc {
 	action: string;
@@ -21,34 +20,9 @@ async function used(action: string, windowMinutes: number): Promise<number> {
 	return (await events()).countDocuments({ action, at: { $gte: since } });
 }
 
-async function record(action: string, count: number) {
-	const at = new Date();
-	await (await events()).insertMany(Array.from({ length: count }, () => ({ action, at })));
-}
-
-/**
- * Allows the request, or responds 403/429. Trusted devices always pass.
- * `count` is how many items the request adds/removes/changes.
- */
-export async function guard(event: RequestEvent, action: GuardAction, count = 1): Promise<void> {
-	if (event.locals.device.trusted || count <= 0) return;
-
-	if (action === 'admin') {
-		error(403, {
-			message: 'This device is not recognized. Open /trust on it to unlock this action.',
-			code: 'untrusted'
-		});
-	}
-
-	const limit = UNTRUSTED_LIMITS[action];
-	if ((await used(action, limit.windowMinutes)) + count > limit.max) {
-		const verb = { create: 'add', delete: 'remove', edit: 'change' }[action];
-		error(429, {
-			message: `This device is not recognized, so it can only ${verb} ${limit.max} items per ${limit.windowMinutes} minutes. Open /trust to lift the limit.`,
-			code: 'untrusted_limit'
-		});
-	}
-	await record(action, count);
+/** Allows the request on a trusted device; responds 403 everywhere else. */
+export function guard(event: RequestEvent): void {
+	if (!event.locals.device.trusted) error(403, { message: READ_ONLY_MESSAGE, code: 'read_only' });
 }
 
 /** Brute-force protection for the /trust form. */
@@ -57,5 +31,5 @@ export async function trustAttemptsExhausted(): Promise<boolean> {
 }
 
 export async function recordFailedTrustAttempt() {
-	await record('trust-fail', 1);
+	await (await events()).insertOne({ action: 'trust-fail', at: new Date() });
 }

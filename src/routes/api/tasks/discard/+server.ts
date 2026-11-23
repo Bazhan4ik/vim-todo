@@ -6,8 +6,8 @@ import type { RequestHandler } from './$types';
 
 // Removes tasks for good, not to the trash: used to undo creating them.
 export const POST: RequestHandler = async (event) => {
+	guard(event);
 	const { ids } = await readJson(event.request, deleteManySchema);
-	await guard(event, 'delete', ids.length);
 	await removeTasks(ids);
 	return new Response(null, { status: 204 });
 };

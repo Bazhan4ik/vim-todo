@@ -9,7 +9,7 @@ export const GET: RequestHandler = async () => json(await listJobs());
 
 // A job you add yourself (the searcher writes to the database directly).
 export const POST: RequestHandler = async (event) => {
+	guard(event);
 	const input = await readJson(event.request, jobCreateSchema);
-	await guard(event, 'create', 1 + input.subtasks.length);
 	return json(await createJob(input), { status: 201 });
 };
