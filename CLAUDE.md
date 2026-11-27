@@ -48,7 +48,8 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 
 - **Tabs** (`gt` / `gT`, click, or `gg` / `k` from the first line onto the tab bar, then
   `h` / `l`, `j` back down; the tab is in the URL as `?tab=`): List, Upcoming
-  (sorted by due date), Jobs and Calendar (empty for now). Both task lists are the same `TaskList`
+  (the tasks not done, sorted by due date; a task ticked there leaves it), Jobs and
+  Calendar (empty for now). Both task lists are the same `TaskList`
   and commands; only the `Layout` differs (`LIST_LAYOUT` in outline.ts, `DATE_LAYOUT` in
   by-date.ts): how lines are built, where `o` and `p` put tasks, what folds under what,
   and whether categories are titles or a prefix before the title ("Work: Report"). On

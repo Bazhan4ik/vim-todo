@@ -40,6 +40,15 @@ describe('buildDateView', () => {
 		expect(ids()).toEqual(['overdue', 'fri-morning', 'fri-evening', 'fe1', 'fri', 'fri-too', 'none1', 'none2']);
 	});
 
+	it('leaves out done tasks, but not done subtasks of open ones', () => {
+		const done = { ...sub('fe1'), done: true };
+		const mixed = [
+			task('open', ['2026-11-20', null], { subtasks: [done] }),
+			task('finished', ['2026-11-19', null], { done: true, subtasks: [sub('f1')] })
+		];
+		expect(ids(buildDateView(mixed, categories))).toEqual(['open', 'fe1']);
+	});
+
 	it('is one section without a title, every line in it', () => {
 		expect(view.sections).toHaveLength(1);
 		expect(view.sections[0].id).toBeNull();

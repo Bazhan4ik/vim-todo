@@ -1,7 +1,8 @@
-// The tasks sorted by due date (the Upcoming tab): one list without category titles,
-// each task showing its category before its title instead. Soonest first, overdue at the
-// top; a date without a time counts as the end of that day; tasks without a due date
-// come last. Equal ones keep the list's order (`order`).
+// The tasks not done yet, sorted by due date (the Upcoming tab): one list without
+// category titles, each task showing its category before its title instead. Soonest
+// first, overdue at the top; a date without a time counts as the end of that day; tasks
+// without a due date come last. Equal ones keep the list's order (`order`). A task
+// ticked here leaves the list (Undo brings it back); its subtasks show ticked or not.
 //
 // Where a task is in this list is its due date, so things stay where they were put: a
 // new task opened next to one gets that one's category and due date, and pasted tasks
@@ -20,7 +21,7 @@ import {
 } from './outline';
 import type { Task } from './types';
 
-/** `tasks` (in list order) sorted by due date, as one untitled section. Folds and hiding work as in `buildView`. */
+/** The open `tasks` (in list order) sorted by due date, as one untitled section. Folds and hiding work as in `buildView`. */
 export function buildDateView(
 	tasks: readonly Task[],
 	_categories: readonly SectionInfo[],
@@ -28,7 +29,7 @@ export function buildDateView(
 	folded: ReadonlySet<string> = new Set()
 ): View {
 	// A hidden category's tasks are in `hidden` too (see `registerLines`).
-	const sorted = tasks.filter((t) => !hidden.has(t.id)).sort(byDue);
+	const sorted = tasks.filter((t) => !t.done && !hidden.has(t.id)).sort(byDue);
 	return viewOf([{ id: null, name: null, tasks: sorted }], hidden, folded);
 }
 
