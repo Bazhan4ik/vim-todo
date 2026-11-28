@@ -16,6 +16,9 @@ export interface Subtask {
 	properties: SubtaskProperties;
 }
 
+/** The color of a task's due date: red when late, amber when time is getting short. */
+export type DueTone = 'late' | 'soon';
+
 export interface Task {
 	id: string;
 	title: string;

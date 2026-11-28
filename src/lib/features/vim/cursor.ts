@@ -74,15 +74,16 @@ export function pageMove(
 }
 
 /**
- * `H` (top) / `L` (bottom): the highest / lowest line wholly on a screen `height` tall, or
- * if none is (lines taller than the screen), the one partly on it nearest that edge.
+ * `H` (top) / `M` (middle) / `L` (bottom): the highest / middle / lowest line wholly on a
+ * screen `height` tall, or if none is (lines taller than the screen), the one partly on it
+ * nearest that edge (for `M`, the middle of the screen).
  * `box` says where a line is, null if it isn't drawn. Null when no line is on screen.
  */
 export function screenEdge(
 	ids: readonly string[],
 	box: (id: string) => Box | null,
 	height: number,
-	edge: 'top' | 'bottom'
+	edge: 'top' | 'middle' | 'bottom'
 ): string | null {
 	const shown = ids.flatMap((id) => {
 		const at = box(id);
@@ -90,7 +91,25 @@ export function screenEdge(
 	});
 	const whole = shown.filter((line) => wholly(line.at, height));
 	const lines = whole.length ? whole : shown;
+	if (edge === 'middle') {
+		// The line whose middle is closest to the screen's (the higher of two as close).
+		const gap = (box: Box) => Math.abs((box.top + box.bottom) / 2 - height / 2);
+		let best = lines[0] ?? null;
+		for (const line of lines) if (gap(line.at) < gap(best.at)) best = line;
+		return best?.id ?? null;
+	}
 	return (edge === 'top' ? lines[0] : lines.at(-1))?.id ?? null;
+}
+
+/**
+ * The number shown next to each line, as vim's 'number' + 'relativenumber': how many
+ * lines away it is from the cursor's line, which shows its own position (from 1), the
+ * one `G` with a count goes to. With no cursor in `ids` (e.g. it is on the tab bar, a
+ * line 0 above them), each line shows its position.
+ */
+export function lineNumbers(ids: readonly string[], cursorId: string | null): Map<string, number> {
+	const at = cursorId === null ? -1 : ids.indexOf(cursorId);
+	return new Map(ids.map((id, i) => [id, at === -1 || i === at ? i + 1 : Math.abs(i - at)]));
 }
 
 /** Whether a line at `box` is all on a screen `height` tall. */

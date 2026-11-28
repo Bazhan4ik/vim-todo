@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keyName, match } from './keymap';
+import { addToCount, keyName, match } from './keymap';
 
 describe('match', () => {
 	it('runs single keys at once', () => {
@@ -34,6 +34,7 @@ describe('match', () => {
 	it('tells H and L from h and l', () => {
 		expect(match([], 'H')).toEqual({ command: 'screen-top', pending: [] });
 		expect(match([], 'L')).toEqual({ command: 'screen-bottom', pending: [] });
+		expect(match([], 'M')).toEqual({ command: 'screen-middle', pending: [] });
 		expect(match([], 'l')).toEqual({ command: 'right', pending: [] });
 	});
 
@@ -67,5 +68,14 @@ describe('keyName', () => {
 		expect(keyName('<')).toBe('<');
 		expect(keyName('Escape')).toBe('<Escape>');
 		expect(keyName('d', true)).toBe('<C-d>');
+	});
+});
+
+describe('addToCount', () => {
+	it('reads digits typed before a command, not starting with 0', () => {
+		expect(addToCount('', '5')).toBe('5');
+		expect(addToCount('1', '0')).toBe('10');
+		expect(addToCount('', '0')).toBeNull();
+		expect(addToCount('3', 'j')).toBeNull();
 	});
 });

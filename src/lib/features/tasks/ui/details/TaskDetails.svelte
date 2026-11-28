@@ -3,6 +3,7 @@
 	// properties (see properties.ts), one line each, top to bottom (`detailLines`).
 	// Subtasks have fewer properties. A cursor moves over the lines like in the list;
 	// clicking a line starts editing it.
+	import type { Snippet } from 'svelte';
 	import { keysFor, propertyDef, type DetailLine, type PropertyKey } from '../../properties';
 	import type { TasksStore } from '../../tasks.store.svelte';
 	import type { Task } from '../../types';
@@ -17,7 +18,8 @@
 		editingId = null,
 		onpick,
 		onedit,
-		ondone
+		ondone,
+		note
 	}: {
 		task: Task;
 		/** Show this subtask of `task` instead of the task itself. */
@@ -31,6 +33,8 @@
 		onedit?: (line: DetailLine) => void;
 		/** Called when editing a line ends. */
 		ondone?: () => void;
+		/** Shown under a task's title while it is not done (e.g. the importance note). */
+		note?: Snippet<[Task]>;
 	} = $props();
 
 	const subtask = $derived(subtaskId ? (task.subtasks.find((s) => s.id === subtaskId) ?? null) : null);
@@ -77,6 +81,7 @@
 					{item.title}
 				{/if}
 			</h2>
+			{#if !subtask && !task.done}{@render note?.(task)}{/if}
 		</li>
 
 		{#each keys as key (key)}

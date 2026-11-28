@@ -4,6 +4,7 @@
 	// line how it went, the deadline and your tags. Its subtasks follow, indented.
 	import { untrack } from 'svelte';
 	import { notify } from '#lib/core/notify.svelte.ts';
+	import LineNumber from '#lib/core/ui/LineNumber.svelte';
 	import TagChips from '#lib/features/tasks/ui/details/TagChips.svelte';
 	import RenameInput from '#lib/features/tasks/ui/RenameInput.svelte';
 	import { deadlineLabel, jobFacts, OUTCOME_LABELS } from '../format';
@@ -17,6 +18,7 @@
 		tz,
 		readOnly,
 		cursorId = null,
+		lineNumber,
 		selectedIds,
 		hiddenIds,
 		folded = false,
@@ -32,6 +34,8 @@
 		readOnly?: () => void;
 		/** The focused line; highlights a subtask when it is one of this job's. */
 		cursorId?: string | null;
+		/** The number shown left of this job's line and its subtasks' (see JobList). */
+		lineNumber?: (id: string) => number | undefined;
 		selectedIds?: ReadonlySet<string>;
 		/** Subtasks not to show (yanked, waiting to be pasted). */
 		hiddenIds?: ReadonlySet<string>;
@@ -70,6 +74,7 @@
 </script>
 
 <div class="row" class:done={job.applied} data-line={job.id}>
+	<LineNumber n={lineNumber?.(job.id)} current={cursorId === job.id} />
 	<input
 		type="checkbox"
 		class="check"
@@ -109,6 +114,7 @@
 						class:selected={selectedIds?.has(sub.id)}
 						data-line={sub.id}
 					>
+						<LineNumber n={lineNumber?.(sub.id)} current={cursorId === sub.id} />
 						<!-- Not a <label>: clicking the text focuses the line, only the box ticks it. -->
 						<div class="sub-row">
 							<input

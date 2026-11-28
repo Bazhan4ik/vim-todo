@@ -57,6 +57,18 @@ describe('details pane', () => {
 		expect(vim.cursorId).toBe('c');
 	});
 
+	it('goes to the first / last details line with gg / G, staying in the details', () => {
+		const { vim } = setup();
+		vim.run('down');
+		vim.run('right');
+		vim.run('bottom');
+		expect(vim.detailCursorId).toBe('tags');
+		vim.run('to-tabs');
+		expect(vim.detailCursorId).toBe('title');
+		expect(vim.openedId).toBe('b');
+		expect(vim.cursorId).toBe('b');
+	});
+
 	it('edits the details line with i or Enter', () => {
 		const { vim } = setup();
 		vim.run('down');
@@ -588,5 +600,67 @@ describe('H and L', () => {
 		expect(vim.tabsFocused).toBe(false);
 		expect(vim.cursorId).toBe('l3');
 		expect(page.scrollY).toBe(0);
+	});
+});
+
+describe('counts', () => {
+	function tabbed() {
+		return new VimStore({ lines: () => ['a', 'b', 'c', 'd', 'e'], switchTab: () => {} });
+	}
+
+	it('moves that many lines with j / k, stopping at the ends', () => {
+		const vim = tabbed();
+		vim.run('down', 3);
+		expect(vim.cursorId).toBe('d');
+		vim.run('down', 9);
+		expect(vim.cursorId).toBe('e');
+		vim.run('up', 2);
+		expect(vim.cursorId).toBe('c');
+		// Past the first line it stops there: only k on the first line reaches the tab bar.
+		vim.run('up', 5);
+		expect(vim.cursorId).toBe('a');
+		expect(vim.tabsFocused).toBe(false);
+		vim.run('up', 2);
+		expect(vim.tabsFocused).toBe(true);
+	});
+
+	it('goes to a line with G or gg, counted from 1, also from the tab bar', () => {
+		const vim = tabbed();
+		vim.run('bottom', 4);
+		expect(vim.cursorId).toBe('d');
+		vim.run('to-tabs', 2);
+		expect(vim.cursorId).toBe('b');
+		vim.run('bottom', 99);
+		expect(vim.cursorId).toBe('e');
+		vim.run('to-tabs');
+		expect(vim.tabsFocused).toBe(true);
+		vim.run('bottom', 3);
+		expect(vim.tabsFocused).toBe(false);
+		expect(vim.cursorId).toBe('c');
+		vim.run('to-tabs');
+		vim.run('down', 2);
+		expect(vim.cursorId).toBe('b');
+	});
+
+	it('numbers the lines from the cursor', () => {
+		const vim = tabbed();
+		expect([...vim.numbers.values()]).toEqual([1, 1, 2, 3, 4]);
+		vim.run('down', 2);
+		expect([...vim.numbers.values()]).toEqual([2, 1, 3, 1, 2]);
+		vim.run('to-tabs');
+		expect([...vim.numbers.values()]).toEqual([1, 2, 3, 4, 5]);
+	});
+
+	it('counts in the details pane too', () => {
+		const { vim } = setup();
+		vim.run('down');
+		vim.run('right');
+		vim.run('bottom', 1);
+		expect(vim.detailCursorId).toBe('title');
+		vim.run('down', 2);
+		expect(vim.detailCursorId).toBe('tags');
+		vim.run('to-tabs', 2);
+		expect(vim.detailCursorId).toBe('note');
+		expect(vim.openedId).toBe('b');
 	});
 });

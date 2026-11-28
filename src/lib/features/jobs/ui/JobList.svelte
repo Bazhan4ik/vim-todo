@@ -1,7 +1,8 @@
 <script lang="ts">
 	// The Jobs tab's list: each job (JobRow) with its subtasks, in list order (see
 	// `buildJobView`). Like the task list, a keyboard cursor drives it through `cursorId` /
-	// `selectedIds` / `renamingId` / `draft` / `foldedIds`; it knows nothing about vim.
+	// `selectedIds` / `renamingId` / `draft` / `foldedIds` / `lineNumber`; it knows nothing
+	// about vim.
 	import type { Snippet } from 'svelte';
 	import DraftRow from '#lib/features/tasks/ui/DraftRow.svelte';
 	import type { JobsStore } from '../jobs.store.svelte';
@@ -15,6 +16,7 @@
 		tz,
 		readOnly,
 		cursorId = null,
+		lineNumber,
 		selectedIds,
 		hiddenIds,
 		foldedIds,
@@ -35,6 +37,8 @@
 		/** Set on a device that can only view: a click on a box calls it instead of ticking it. */
 		readOnly?: () => void;
 		cursorId?: string | null;
+		/** The number shown left of a line (job or subtask), if any. */
+		lineNumber?: (id: string) => number | undefined;
 		selectedIds?: ReadonlySet<string>;
 		/** Subtask ids not to show. */
 		hiddenIds?: ReadonlySet<string>;
@@ -102,6 +106,7 @@
 					{tz}
 					{readOnly}
 					{cursorId}
+					{lineNumber}
 					{selectedIds}
 					{hiddenIds}
 					{folded}
@@ -123,8 +128,9 @@
 {/if}
 
 <style>
-	/* As the task list (tasks/ui/TaskList.svelte). */
+	/* As the task list (tasks/ui/TaskList.svelte), line numbers in its left gutter included. */
 	.list {
+		position: relative;
 		list-style: none;
 		margin: 0;
 		padding: 0;

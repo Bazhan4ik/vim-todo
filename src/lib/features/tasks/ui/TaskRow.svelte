@@ -1,10 +1,10 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
 	import { formatWhen } from '#lib/core/time.ts';
+	import LineNumber from '#lib/core/ui/LineNumber.svelte';
 	import type { TasksStore } from '../tasks.store.svelte';
 	import { dueInstant } from '../due';
 	import { filledProperties, propertyDef } from '../properties';
-	import type { Task } from '../types';
+	import type { DueTone, Task } from '../types';
 	import { EDITORS } from './details/editors';
 	import RenameInput from './RenameInput.svelte';
 
@@ -15,13 +15,14 @@
 		tz,
 		readOnly,
 		cursorId = null,
+		lineNumber,
 		selectedIds,
 		hiddenIds,
 		folded = false,
 		markerId = null,
 		renamingId = null,
 		onrenamed,
-		note,
+		dueTone,
 		prefix = null
 	}: {
 		task: Task;
@@ -32,18 +33,21 @@
 		readOnly?: () => void;
 		/** The focused line; highlights a subtask when it is one of this task's. */
 		cursorId?: string | null;
+		/** The number shown left of this task's line and its subtasks' (see TaskList). */
+		lineNumber?: (id: string) => number | undefined;
 		/** Selected lines; highlights this task's subtasks that are among them. */
 		selectedIds?: ReadonlySet<string>;
 		/** Subtasks not to show (e.g. yanked, waiting to be pasted). */
 		hiddenIds?: ReadonlySet<string>;
-		/** Folded: only the line itself (title, due date, tags), no notes or subtasks. */
+		/** Folded: only the line itself (title, due date, tags), no subtasks. */
 		folded?: boolean;
 		/** Draws a marker line below the subtask with this id, if it is one of this task's. */
 		markerId?: string | null;
 		/** The line (this task or one of its subtasks) whose title is being edited. */
 		renamingId?: string | null;
 		onrenamed?: () => void;
-		note?: Snippet<[Task]>;
+		/** How urgent the task is, shown as the due date's color; red anyway once overdue. */
+		dueTone?: (task: Task) => DueTone | null;
 		/** Shown before the title, e.g. the task's category: "Work: Report". */
 		prefix?: string | null;
 	} = $props();
@@ -52,7 +56,8 @@
 		const { dueDate, dueTime } = task.properties;
 		if (!dueDate || now === null) return null;
 		const ms = dueInstant(dueDate, dueTime, tz);
-		return { label: formatWhen(ms, now, tz, !dueTime), overdue: ms < now && !task.done };
+		const tone = task.done ? null : (dueTone?.(task) ?? (ms < now ? 'late' : null));
+		return { label: formatWhen(ms, now, tz, !dueTime), tone };
 	});
 	const shownSubtasks = $derived(task.subtasks.filter((s) => !hiddenIds?.has(s.id)));
 	// Properties shown at the end of the line (e.g. tags), when they have a value.
@@ -77,6 +82,7 @@
 </script>
 
 <div class="row" class:done={task.done} data-line={task.id}>
+	<LineNumber n={lineNumber?.(task.id)} current={cursorId === task.id} />
 	<input
 		type="checkbox"
 		class="check"
@@ -104,17 +110,13 @@
 				</span>
 			</span>
 			<span class="meta">
-				{#if due}<span class:overdue={due.overdue}>{due.label}</span>{/if}
+				{#if due}<span class={due.tone}>{due.label}</span>{/if}
 				{#each inline as { key, Inline } (key)}
 					<Inline value={task.properties[key]} />
 				{/each}
 			</span>
 		</div>
 
-		<!-- A finished task keeps its subtasks (each is ticked on its own), but its notes go quiet. -->
-		{#if !task.done && !folded}
-			{@render note?.(task)}
-		{/if}
 		{#if shownSubtasks.length && !folded}
 			<ul class="subtasks">
 				{#each shownSubtasks as sub (sub.id)}
@@ -124,6 +126,7 @@
 						class:selected={selectedIds?.has(sub.id)}
 						data-line={sub.id}
 					>
+						<LineNumber n={lineNumber?.(sub.id)} current={cursorId === sub.id} />
 						<!-- Not a <label>: clicking the text focuses the line, only the box ticks it. -->
 						<div class="sub-row">
 							<input
@@ -206,8 +209,11 @@
 		color: var(--text-2);
 		white-space: nowrap;
 	}
-	.overdue {
+	.late {
 		color: var(--danger);
+	}
+	.soon {
+		color: var(--warn);
 	}
 	/* Subtasks look exactly like task rows (same text, box, padding and 2px gap as the
 	   list), just indented. The margins line the first and last one up with the row's

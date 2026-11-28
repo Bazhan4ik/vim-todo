@@ -6,10 +6,12 @@
 // opens for the cursor's line (and `h` closes). While the details are open, keys move
 // and edit there; the list cursor stays where it was. `gt` / `gT` ask the page to switch
 // tabs; the cursor stays on the same line if the new tab has it. With tabs, `k` on the
-// first line (or `gg` anywhere) puts the cursor on the tab bar, where `h` / `l` switch
+// first line (or `gg`, except in the details) puts the cursor on the tab bar, where `h` / `l` switch
 // tabs and `j` goes back down. `}` / `{` jump to the next / previous group of lines (the
-// page's sections), skipping the lines in between; `G` goes to the last line, `H` / `L`
-// to the highest / lowest line on screen, and Ctrl+D / Ctrl+U half a screen down / up.
+// page's sections), skipping the lines in between; `G` goes to the last line, `H` / `M` / `L`
+// to the highest / middle / lowest line on screen, and Ctrl+D / Ctrl+U half a screen down / up.
+// A count before a move repeats it (`5j`), and before `G` / `gg` goes to that line
+// (`12G`); `numbers` are the line numbers to show for that, relative to the cursor.
 // The page scrolls to keep the cursor on screen (`reveal`), and `zz` centers it.
 //
 // On a device that can only view (`readOnly`), the keys that would change something do
@@ -20,6 +22,7 @@
 import {
 	centerBy,
 	jump,
+	lineNumbers,
 	move,
 	pageMove,
 	place,
@@ -33,6 +36,8 @@ import {
 	type Cursor
 } from './cursor';
 import { CHANGING_COMMANDS, REGISTER_TIMEOUT_MS, SCROLL_MARGIN_PX, type ActionCommand, type Command } from './keymap';
+
+const SCREEN_EDGES = { 'screen-top': 'top', 'screen-middle': 'middle', 'screen-bottom': 'bottom' } as const;
 
 /**
  * Runs a command on `ids`, the lines it applies to in list order: the selected lines in
@@ -138,6 +143,8 @@ export class VimStore {
 
 	/** The line the cursor is on (null when the list is empty). */
 	cursorId = $derived.by(() => resolve(this.#options.lines(), this.#cursor));
+	/** Each list line's number to show (see `lineNumbers`): lines away from the cursor. */
+	numbers = $derived.by(() => lineNumbers(this.#options.lines(), this.tabsFocused ? null : this.cursorId));
 	selecting = $derived(this.#anchor !== null);
 	/** The selected lines in list order, from the anchor to the cursor; empty outside select mode. */
 	selectedIds = $derived.by(() => {
@@ -190,13 +197,21 @@ export class VimStore {
 		this.foldedIds = new Set(options.folds?.initial);
 	}
 
-	run(command: Command) {
+	/**
+	 * Runs a command; `count` is a number typed before it. `j` / `k` move that many lines
+	 * (`k` stops at the first line; only `k` on it goes to the tab bar), `G` / `gg` go to
+	 * that line (from 1). Other commands ignore it.
+	 */
+	run(command: Command, count?: number) {
 		if (command === 'next-tab' || command === 'previous-tab') {
 			return this.#options.switchTab?.(command === 'next-tab' ? 1 : -1);
 		}
-		if (command === 'to-tabs') return this.#toTabs();
-		if (this.tabsFocused) return this.#runOnTabs(command);
-		if (this.openedId) return this.#runInDetails(command);
+		// In the details, `gg` goes to their first line instead; with a count, to that line.
+		if (command === 'to-tabs' && count === undefined) {
+			return this.openedId ? this.#runInDetails(command) : this.#toTabs();
+		}
+		if (this.tabsFocused) return this.#runOnTabs(command, count);
+		if (this.openedId) return this.#runInDetails(command, count);
 		if (this.#options.readOnly && CHANGING_COMMANDS.has(command)) return this.#options.readOnly();
 		switch (command) {
 			case 'right':
@@ -204,22 +219,26 @@ export class VimStore {
 			case 'left':
 				return;
 			case 'down':
-				return this.#move(1);
+				return this.#move(count ?? 1);
+			case 'to-tabs':
+				return this.#toLine(count!);
 			case 'up':
 				// Above the first line: the tab bar (not in select mode, which stays in the list).
 				if (this.#options.switchTab && !this.selecting && this.#atTop()) {
 					this.#onTabs = true;
 					return;
 				}
-				return this.#move(-1);
+				return this.#move(-(count ?? 1));
 			case 'next-section':
 				return this.#jump(1);
 			case 'previous-section':
 				return this.#jump(-1);
 			case 'bottom':
-				return this.#toBottom();
+				return count === undefined ? this.#toBottom() : this.#toLine(count);
 			case 'screen-top':
 				return this.#toScreenEdge('top');
+			case 'screen-middle':
+				return this.#toScreenEdge('middle');
 			case 'screen-bottom':
 				return this.#toScreenEdge('bottom');
 			case 'half-page-down':
@@ -351,16 +370,24 @@ export class VimStore {
 	}
 
 	/**
-	 * Keys while the details are open: move, edit, clear (`dd`), go back, undo.
-	 * Everything else is a list command and waits until the details are closed.
+	 * Keys while the details are open: move (`j` / `k`, `gg` / `G` to the first / last
+	 * line), edit, clear (`dd`), go back, undo. Everything else is a list command and
+	 * waits until the details are closed.
 	 */
-	#runInDetails(command: Command) {
+	#runInDetails(command: Command, count?: number) {
 		const lines = this.#options.details!.lines(this.openedId!);
 		switch (command) {
 			case 'down':
 			case 'up':
-				this.#detailCursor = move(lines, this.#detailCursor, command === 'down' ? 1 : -1);
+				this.#detailCursor = move(lines, this.#detailCursor, (command === 'down' ? 1 : -1) * (count ?? 1));
 				return;
+			case 'to-tabs':
+			case 'bottom': {
+				if (!lines.length) return;
+				const line = count ?? (command === 'bottom' ? lines.length : 1);
+				this.#detailCursor = place(lines, lines[Math.min(line, lines.length) - 1]);
+				return;
+			}
 			case 'edit':
 			case 'toggle':
 				if (this.detailCursorId) this.editDetail(this.detailCursorId);
@@ -380,31 +407,31 @@ export class VimStore {
 
 	/**
 	 * Keys on the tab bar: `h` / `l` switch tabs (the cursor stays here to keep going),
-	 * `j` goes to the first line, `G` to the last and `H` / `L` to the highest / lowest
-	 * on screen, `u` undoes, Esc puts yanked lines back. Nothing else.
+	 * `j` goes to the first line, `G` to the last and `H` / `M` / `L` to the highest /
+	 * middle / lowest on screen, `u` undoes, Esc puts yanked lines back. Nothing else.
 	 */
-	#runOnTabs(command: Command) {
+	#runOnTabs(command: Command, count?: number) {
 		switch (command) {
 			case 'left':
 			case 'right':
 				this.#onTabs = true;
 				this.#options.switchTab?.(command === 'right' ? 1 : -1);
 				return;
-			case 'down': {
+			case 'down':
+				// The tab bar is line 0: `j` goes to line 1, `3j` to line 3.
 				if (this.#options.idle?.()) return;
-				this.#onTabs = false;
-				const lines = this.#options.lines();
-				if (lines.length) this.#cursor = place(lines, lines[0]);
-				return;
-			}
+				return this.#toLine(count ?? 1);
+			case 'to-tabs': // only with a count, see `run`
 			case 'bottom':
 				if (this.#options.idle?.()) return;
+				if (count !== undefined) return this.#toLine(count);
 				this.#onTabs = false;
 				return this.#toBottom();
 			case 'screen-top':
+			case 'screen-middle':
 			case 'screen-bottom':
 				if (this.#options.idle?.()) return;
-				return this.#toScreenEdge(command === 'screen-top' ? 'top' : 'bottom');
+				return this.#toScreenEdge(SCREEN_EDGES[command]);
 			case 'undo':
 				this.#options.undo?.();
 				return;
@@ -413,7 +440,7 @@ export class VimStore {
 		}
 	}
 
-	/** `gg`: straight to the tab bar, from the list or the details (select mode ends). */
+	/** `gg`: straight to the tab bar from the list (select mode ends). */
 	#toTabs() {
 		if (!this.#options.switchTab) return;
 		this.resetModes();
@@ -526,6 +553,22 @@ export class VimStore {
 		this.#cursor = jump(this.#movableLines(), this.#cursor, this.#options.group ?? (() => ''), delta);
 	}
 
+	/**
+	 * `12G` / `12gg`: to line 12 (from 1; past the end, the last line). In select mode a
+	 * line outside the group stops at the group's nearest end.
+	 */
+	#toLine(n: number) {
+		const lines = this.#options.lines();
+		const movable = this.#movableLines();
+		if (!movable.length) return;
+		let id = lines[Math.max(0, Math.min(n, lines.length) - 1)];
+		if (!movable.includes(id)) {
+			id = lines.indexOf(id) < lines.indexOf(movable[0]) ? movable[0] : movable[movable.length - 1];
+		}
+		this.#onTabs = false;
+		this.#cursor = place(lines, id);
+	}
+
 	/** `G`: to the last line (in select mode, of the group). */
 	#toBottom() {
 		const lines = this.#movableLines();
@@ -533,11 +576,11 @@ export class VimStore {
 	}
 
 	/**
-	 * `H` / `L`: to the highest / lowest line on screen (in select mode, of the group). It
+	 * `H` / `M` / `L`: to the highest / middle / lowest line on screen (in select mode, of the group). It
 	 * is in view already, so the page stays where it is, even if the line is closer to the
 	 * edge than SCROLL_MARGIN_PX (else each `H` would scroll up a little further).
 	 */
-	#toScreenEdge(edge: 'top' | 'bottom') {
+	#toScreenEdge(edge: 'top' | 'middle' | 'bottom') {
 		const screen = this.#options.screen;
 		if (!screen) return;
 		const id = screenEdge(this.#movableLines(), screen.box, screen.height(), edge);

@@ -1,14 +1,16 @@
 <script lang="ts">
 	// The task list, as sections: tasks without a category first (no title), then each
 	// category's title followed by its tasks (see `buildView`). Other features plug in
-	// through the `note` snippet and can drive a keyboard cursor through `cursorId` /
-	// `selectedIds` / `renamingId` / `draft` (and folds through `foldedIds`), so this
+	// through `dueTone` and can drive a keyboard cursor through `cursorId` /
+	// `selectedIds` / `renamingId` / `draft` (folds through `foldedIds`, the gutter's
+	// numbers through `lineNumber`), so this
 	// component knows nothing about importance, Claude, categories or vim.
 	import type { Snippet } from 'svelte';
+	import LineNumber from '#lib/core/ui/LineNumber.svelte';
 	import { formatDateLong } from '../due';
 	import { countLabel, sectionName, type Section, type Slot } from '../outline';
 	import type { TasksStore } from '../tasks.store.svelte';
-	import type { Task } from '../types';
+	import type { DueTone, Task } from '../types';
 	import DraftRow from './DraftRow.svelte';
 	import RenameInput from './RenameInput.svelte';
 	import TaskRow from './TaskRow.svelte';
@@ -19,9 +21,10 @@
 		now,
 		tz,
 		readOnly,
-		note,
+		dueTone,
 		prefix,
 		cursorId = null,
+		lineNumber,
 		selectedIds,
 		hiddenIds,
 		foldedIds,
@@ -43,12 +46,14 @@
 		tz: string;
 		/** Set on a device that can only view: a click on a box calls it instead of ticking it. */
 		readOnly?: () => void;
-		/** Rendered under a task's title (e.g. the importance note). */
-		note?: Snippet<[Task]>;
+		/** How urgent a task is (e.g. from its importance), shown as its due date's color. */
+		dueTone?: (task: Task) => DueTone | null;
 		/** Shown before a task's title, e.g. its category on a list without category titles. */
 		prefix?: (task: Task) => string | null;
 		/** The focused line: a title, task or subtask id (highlighted; the page keeps it in view). */
 		cursorId?: string | null;
+		/** The number shown left of a line (title, task or subtask), if any. */
+		lineNumber?: (id: string) => number | undefined;
 		/** Lines shown as selected. */
 		selectedIds?: ReadonlySet<string>;
 		/** Subtask ids not to show (hidden tasks and titles are already left out of `sections`). */
@@ -56,7 +61,7 @@
 		/**
 		 * Folded titles and tasks: a folded title shows none of its tasks (except while a
 		 * new task is being added to it), a folded task only its own line. Each says how
-		 * many tasks it hides.
+		 * many tasks it hides: a title at its right end, a task under it.
 		 */
 		foldedIds?: ReadonlySet<string>;
 		/**
@@ -68,7 +73,7 @@
 		renamingId?: string | null;
 		/** Called with the line (title, task or subtask id) the user clicked. */
 		onpick?: (id: string) => void;
-		/** Called when the "Hiding …" under a folded line is clicked. */
+		/** Called when what a folded line says it hides ("5 tasks", "Hiding …") is clicked. */
 		onunfold?: (id: string) => void;
 		/** Called when inline title editing ends (saved or cancelled). */
 		onrenamed?: () => void;
@@ -153,20 +158,27 @@
 					data-line={section.id}
 					onpointerdown={(e) => pick(e, section.id!)}
 				>
+					<LineNumber n={lineNumber?.(section.id)} current={cursorId === section.id} />
 					<h2>
-						{#if renamingId === section.id}
-							<RenameInput
-								value={section.name ?? ''}
-								label="Category name"
-								onsave={(name) => onrenamesection?.(section.id!, name)}
-								ondone={onrenamed}
-							/>
-						{:else}
-							{section.name}
+						<span class="name">
+							{#if renamingId === section.id}
+								<RenameInput
+									value={section.name ?? ''}
+									label="Category name"
+									onsave={(name) => onrenamesection?.(section.id!, name)}
+									ondone={onrenamed}
+								/>
+							{:else}
+								{section.name}
+							{/if}
+						</span>
+						{#if folded}
+							<button type="button" class="hidden-count" onclick={() => onunfold?.(section.id!)}>
+								{countLabel(section.tasks.length, 0)}
+							</button>
 						{/if}
 					</h2>
 				</li>
-				{#if folded}{@render hiding(section.id, section.tasks.length, false)}{/if}
 				{#if markerId === section.id}{@render marker(nested)}{/if}
 			{/if}
 			{#if draft && draft.sectionId === section.id && !draft.position}
@@ -189,9 +201,10 @@
 						{now}
 						{tz}
 						{readOnly}
-						{note}
+						{dueTone}
 						prefix={prefix?.(task) ?? null}
 						{cursorId}
+						{lineNumber}
 						{selectedIds}
 						{hiddenIds}
 						folded={taskFolded}
@@ -211,7 +224,9 @@
 {/if}
 
 <style>
+	/* The containing block of the line numbers, in the gutter on its left. */
 	.list {
+		position: relative;
 		list-style: none;
 		margin: 0;
 		padding: 0;
@@ -233,19 +248,41 @@
 	li.selected {
 		background: var(--selected-row);
 	}
+	/* As tall as a task's line (21px of text + 2 × 9px), so the lines, and the numbers
+	   beside them, are evenly spaced. */
 	.section {
-		padding: 6px 12px;
-	}
-	.section:not(:first-child) {
-		margin-top: 18px;
+		padding: calc((39px - 1.5 * 15px) / 2) 12px;
 	}
 	h2 {
+		display: flex;
+		align-items: baseline;
+		gap: 12px;
 		font-size: 15px;
 		font-weight: 650;
 		line-height: 1.5;
 		letter-spacing: -0.005em;
 	}
-	/* Right under the folded line, outside its highlight. */
+	.name {
+		flex: 1;
+		min-width: 0;
+	}
+	/* A folded title's "5 tasks", at its right end. */
+	.hidden-count {
+		flex: none;
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		font-size: 12px;
+		font-weight: 400;
+		letter-spacing: normal;
+		color: var(--text-3);
+		cursor: pointer;
+	}
+	.hidden-count:hover {
+		color: var(--text-2);
+	}
+	/* Right under a folded task, outside its highlight. */
 	.hiding {
 		margin-top: -1px;
 		padding-bottom: 6px;

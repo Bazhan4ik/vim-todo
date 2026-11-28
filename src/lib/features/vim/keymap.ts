@@ -4,7 +4,8 @@
 // `ACTION_COMMANDS` and its keys to `KEYMAP`, then give the page's VimStore an action of
 // that name. Actions get the lines they apply to (the selection in select mode, else
 // the cursor's line), so they work in both modes with no extra code.
-// Cursor and mode commands are handled in `VimStore.run`.
+// Cursor and mode commands are handled in `VimStore.run`. A count typed first (`5j`)
+// is passed along with the command; only the moves use it (see `VimStore.run`).
 
 /** Commands that change tasks; implemented by the page, see `VimOptions.actions`. */
 export const ACTION_COMMANDS = ['indent', 'outdent', 'delete', 'toggle'] as const;
@@ -18,6 +19,7 @@ export type Command =
 	| 'previous-section'
 	| 'bottom'
 	| 'screen-top'
+	| 'screen-middle'
 	| 'screen-bottom'
 	| 'half-page-down'
 	| 'half-page-up'
@@ -62,6 +64,7 @@ export const KEYMAP: Record<string, Command> = {
 	'{': 'previous-section',
 	G: 'bottom',
 	H: 'screen-top',
+	M: 'screen-middle',
 	L: 'screen-bottom',
 	'<C-d>': 'half-page-down',
 	'<C-u>': 'half-page-up',
@@ -85,6 +88,14 @@ export const KEYMAP: Record<string, Command> = {
 	gT: 'previous-tab',
 	gg: 'to-tabs'
 };
+
+/**
+ * A count typed before a command, as in `5j` or `12G`: the digits typed so far plus `key`,
+ * or null if `key` doesn't add to them (a count can't start with 0). Pure.
+ */
+export function addToCount(count: string, key: string): string | null {
+	return /^[0-9]$/.test(key) && (count !== '' || key !== '0') ? count + key : null;
+}
 
 /** How long to wait for the rest of a sequence like `>>` (vim's 'timeoutlen'). */
 export const SEQUENCE_TIMEOUT_MS = 1000;

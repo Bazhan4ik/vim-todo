@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { centerBy, jump, move, pageMove, place, resolve, revealBy, screenEdge, span, START } from './cursor';
+import { centerBy, jump, lineNumbers, move, pageMove, place, resolve, revealBy, screenEdge, span, START } from './cursor';
 
 const ids = ['a', 'b', 'c'];
 
@@ -122,6 +122,14 @@ describe('screenEdge', () => {
 		expect(screenEdge(lines, at(0), 200, 'bottom')).toBe('l3');
 	});
 
+	it('finds the line closest to the middle of the screen', () => {
+		// l1 is 50..90, l3 150..190 (l2 isn't drawn): l1 is 30px from 100, l3 70px.
+		expect(screenEdge(lines, at(0), 200, 'middle')).toBe('l1');
+		// l1 is 30..70, l3 130..170: as close; the higher one.
+		expect(screenEdge(lines, at(20), 200, 'middle')).toBe('l1');
+		expect(screenEdge(lines, at(60), 200, 'middle')).toBe('l3');
+	});
+
 	it('skips lines cut off at an edge, and lines not drawn', () => {
 		// l0 is at -20..20, l4 at 180..220.
 		expect(screenEdge(lines, at(20), 200, 'top')).toBe('l1');
@@ -190,5 +198,17 @@ describe('span', () => {
 	it('is empty when an end is missing', () => {
 		expect(span(ids, 'a', 'z')).toEqual([]);
 		expect(span(ids, null, 'a')).toEqual([]);
+	});
+});
+
+describe('lineNumbers', () => {
+	it('counts lines away from the cursor, which shows its own position', () => {
+		const numbers = lineNumbers(['a', 'b', 'c', 'd'], 'c');
+		expect([...numbers.values()]).toEqual([2, 1, 3, 1]);
+	});
+
+	it('shows positions with no cursor in the lines (on the tab bar)', () => {
+		expect([...lineNumbers(['a', 'b'], null).values()]).toEqual([1, 2]);
+		expect([...lineNumbers(['a', 'b'], 'gone').values()]).toEqual([1, 2]);
 	});
 });

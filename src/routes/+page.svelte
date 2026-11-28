@@ -3,8 +3,8 @@
 	// features together. Tabs (`gt` / `gT`): the list, the tasks by due date (Upcoming),
 	// the job positions (Jobs) and a calendar (empty for now); the two task lists differ
 	// only in their layout (see `Layout` in outline.ts). Jobs have their own list and vim
-	// cursor (`jobsVim`), with what its commands do in ./job-commands.ts. Importance notes go into the task list as a snippet; the
-	// vim cursor through cursorId/selectedIds/renamingId/draft; what each vim command
+	// cursor (`jobsVim`), with what its commands do in ./job-commands.ts. Importance colors the due dates in the list
+	// (`dueTone`) and its note goes into the details pane as a snippet; the vim cursor through cursorId/selectedIds/renamingId/draft; what each vim command
 	// does to tasks and categories is in ./list-commands.ts; folds (`za`) are kept in vim
 	// and remembered in a cookie (vim/folds.ts). Feature logic lives in
 	// src/lib/features/*.
@@ -45,6 +45,7 @@
 	import { TasksStore } from '#lib/features/tasks/tasks.store.svelte.ts';
 	import TaskDetails from '#lib/features/tasks/ui/details/TaskDetails.svelte';
 	import TaskList from '#lib/features/tasks/ui/TaskList.svelte';
+	import type { DueTone, Task } from '#lib/features/tasks/types.ts';
 	import { rememberFolds } from '#lib/features/vim/folds.ts';
 	import { windowScreen } from '#lib/features/vim/screen.ts';
 	import { VimStore } from '#lib/features/vim/vim.store.svelte.ts';
@@ -64,6 +65,11 @@
 	// svelte-ignore state_referenced_locally
 	const jobs = new JobsStore(data.jobs);
 	const importance = new ImportanceStore();
+	// A due date is red when it's late or the task should be started now, amber when time is getting short.
+	function dueTone(task: Task): DueTone | null {
+		const level = importance.for(task.id)?.level;
+		return level === 'overdue' || level === 'now' ? 'late' : level === 'soon' ? 'soon' : null;
+	}
 	const clock = new Clock();
 
 	// A device that isn't trusted can only look: the keys that change something say so
@@ -277,6 +283,7 @@
 				tz={clock.tz}
 				{readOnly}
 				cursorId={jobsVim.tabsFocused ? null : jobsVim.cursorId}
+				lineNumber={(id) => jobsVim.numbers.get(id)}
 				selectedIds={jobSelected}
 				hiddenIds={jobHidden}
 				foldedIds={jobView.folded}
@@ -322,6 +329,7 @@
 				tz={clock.tz}
 				{readOnly}
 				cursorId={vim.tabsFocused ? null : vim.cursorId}
+				lineNumber={(id) => vim.numbers.get(id)}
 				{selectedIds}
 				{hiddenIds}
 				foldedIds={view.folded}
@@ -335,15 +343,13 @@
 				onaddsection={layout.titles ? addSection(context) : undefined}
 				ondraftdone={(id) => vim.stopDraft(id)}
 				prefix={layout.titles ? undefined : (task) => categories.name(task.categoryId)}
+				{dueTone}
 			>
 				{#snippet empty()}
 					<p class="empty">
 						Nothing here yet. Press <kbd>o</kbd> to add a task{#if layout.titles}, or type
 					<kbd>#Name</kbd> in it for a category{/if}.
 					</p>
-				{/snippet}
-				{#snippet note(task)}
-					<ImportanceNote importance={importance.for(task.id)} />
 				{/snippet}
 			</TaskList>
 		</div>
@@ -358,7 +364,11 @@
 					onpick={(line) => vim.pickDetail(line)}
 					onedit={(line) => vim.editDetail(line)}
 					ondone={() => vim.stopEditingDetail()}
-				/>
+				>
+					{#snippet note(task)}
+						<ImportanceNote importance={importance.for(task.id)} />
+					{/snippet}
+				</TaskDetails>
 			</div>
 		{/if}
 	</div>

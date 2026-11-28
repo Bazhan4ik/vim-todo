@@ -39,7 +39,7 @@ Shared infrastructure is in `src/lib/core/`: `db.server.ts` (the one Mongo conne
 helpers, pure), `notify.svelte.ts` + `ui/Toasts.svelte`, `ui/Tabs.svelte` (a tab bar), `confirm.svelte.ts` + `ui/ConfirmDialog.svelte`
 (`await confirm({...})` → boolean; both rendered once in the root layout), `undo.svelte.ts`
 (the last 10 reversible steps: `remember(label, reverse)`, `notifyUndoable`, `undo()`),
-`clock.svelte.ts`.
+`clock.svelte.ts`, `ui/LineNumber.svelte` (a number in a list's left gutter).
 
 Design tokens and the shared classes (`.field`, `.button`, `.check`, `.label`, `.muted`) are
 in `src/app.css`. Environment variables are declared in `src/env.ts`.
@@ -73,12 +73,20 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   same `group` (the tasks without a category are one too). From a task, `{` goes to the
   previous category, not its own. In select mode they stop at the section's last / first
   line. On Upcoming everything is one group, so they only go to the bottom / top.
-- **Long jumps**: `G` goes to the last line (also from the tab bar). `H` / `L` go to the
-  highest / lowest line wholly in the window (also from the tab bar) and don't scroll, even
+- **Long jumps**: `G` goes to the last line (also from the tab bar). `H` / `M` / `L` go to the
+  highest / middle / lowest line wholly in the window (also from the tab bar) and don't scroll, even
   into the margin (`screenEdge` in cursor.ts). Ctrl+D / Ctrl+U (`<C-d>` /
   `<C-u>` in the keymap; Ctrl keys reach the keymap, Cmd and Alt ones don't) move the cursor
   to the line about half a window down / up and scroll the window as far, so the cursor
   keeps its place on screen. In select mode all of them stay in the section.
+- **Counts and line numbers**: digits before a key are a count (`addToCount` in keymap.ts,
+  read in `VimKeys`, passed as `VimStore.run(command, count)`): `5j` / `5k` move that many
+  lines (`k` stops at the first line; only `k` on it reaches the tab bar), `12G` / `12gg`
+  go to line 12, also in the details pane. Every list line (title, task, subtask, job) has
+  a faint number in the gutter left of the list (`core/ui/LineNumber.svelte`): lines away
+  from the cursor, the cursor's own line its position (`lineNumbers` in cursor.ts, as
+  `VimStore.numbers`). The lists take a `lineNumber` prop and are `position: relative`
+  for it; to remove the numbers, drop that prop and the `<LineNumber>`s.
 - **The cursor stays on screen**: whenever it moves, `VimKeys` calls `VimStore.reveal()`, which
   scrolls its line into view with `SCROLL_MARGIN_PX` (keymap.ts) to spare, or to the top for
   the tab bar; `zz` centers it. Scrolling with the mouse is left alone. The list lines don't
@@ -100,7 +108,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 - **Details pane** (`l` on a task or subtask, `h` back): `+page.svelte` splits into the list and
   `TaskDetails` (title, then each property). `VimStore`'s `details` option says which
   lines can open, what lines the pane has (`detailLines`) and what `dd` does there
-  (`clear`: empty that property); while it is open, only `j`/`k`/`i`/Enter/`dd`/`h`/`u`
+  (`clear`: empty that property); while it is open, only `j`/`k`/`gg`/`G`/`i`/Enter/`dd`/`h`/`u`
   act, in the pane (`za` waits too).
 - `src/routes/list-commands.ts`: what the vim commands do. `VimStore` only knows line ids;
   its `actions` (`indent`, `outdent`, `delete`, `toggle` = Enter), `paste` and `group` (selection stays in
