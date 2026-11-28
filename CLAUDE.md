@@ -93,7 +93,8 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   scroll themselves (the draft row and the details pane still do). All of it measures the
   lines' `data-line` elements, a task's own line ending at its first subtask (`windowScreen`
   in screen.ts, passed as the `screen` option).
-- **Folds** (`za`): a title folds its tasks, a task its subtasks. `VimStore` keeps the
+- **Folds** (`za` toggles, `zo` opens, `zc` folds; `zc` on a folded line folds the one it is
+  under): a title folds its tasks, a task its subtasks. `VimStore` keeps the
   folded ids (`folds` option: what can fold, what each line is under); `buildView` leaves
   what is under a fold out of `lines` but keeps it in `sections`, so commands on a folded
   line (`dd`, `y`, `x`, ...) still take everything in it. Moving the cursor to a folded-away

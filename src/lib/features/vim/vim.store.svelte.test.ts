@@ -180,6 +180,26 @@ describe('folds', () => {
 		expect(vim.foldedIds).toEqual(new Set(['b', 'B']));
 	});
 
+	it('only opens with zo and only folds with zc, which goes out a fold when folded', () => {
+		const { vim, lines } = folding();
+		vim.run('down');
+		vim.run('down');
+		expect(vim.cursorId).toBe('b');
+		vim.run('fold-open');
+		expect(vim.foldedIds).toEqual(new Set());
+		vim.run('fold-close');
+		expect(lines()).toEqual(['a', 'B', 'b', 'c']);
+		vim.run('fold-close');
+		expect(lines()).toEqual(['a', 'B']);
+		expect(vim.cursorId).toBe('B');
+		vim.run('fold-close');
+		expect(vim.foldedIds).toEqual(new Set(['b', 'B']));
+		vim.run('fold-open');
+		expect(lines()).toEqual(['a', 'B', 'b', 'c']);
+		vim.run('fold-open');
+		expect(lines()).toEqual(['a', 'B', 'b', 'c']);
+	});
+
 	it('folds every foldable selected line, or opens them all if all were folded', () => {
 		const { vim, lines } = folding(['b']);
 		vim.run('down');

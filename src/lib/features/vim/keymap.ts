@@ -35,6 +35,8 @@ export type Command =
 	| 'left'
 	| 'right'
 	| 'fold'
+	| 'fold-open'
+	| 'fold-close'
 	| 'next-tab'
 	| 'previous-tab'
 	| 'to-tabs';
@@ -83,6 +85,8 @@ export const KEYMAP: Record<string, Command> = {
 	p: 'paste',
 	u: 'undo',
 	za: 'fold',
+	zo: 'fold-open',
+	zc: 'fold-close',
 	zz: 'center',
 	gt: 'next-tab',
 	gT: 'previous-tab',

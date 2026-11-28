@@ -271,7 +271,11 @@ export class VimStore {
 			case 'open-above':
 				return this.#open('above');
 			case 'fold':
-				return this.#fold();
+				return this.#fold('toggle');
+			case 'fold-open':
+				return this.#fold('open');
+			case 'fold-close':
+				return this.#fold('close');
 			default:
 				return this.#act(command);
 		}
@@ -500,19 +504,22 @@ export class VimStore {
 	 * folds the line it is under (a subtask's task), like vim closes the fold the cursor
 	 * is in, and the cursor goes there. In select mode it applies to every selected line
 	 * that can fold: they all open if they were all folded, else they all fold.
+	 * `zo` only opens and `zc` only folds; `zc` on a line already folded folds the one
+	 * it is under (a task's category), like vim closes the next fold out.
 	 */
-	#fold() {
+	#fold(how: 'toggle' | 'open' | 'close') {
 		const folds = this.#options.folds;
 		const cursorId = this.cursorId;
 		if (!folds || !cursorId) return;
 		if (this.selecting) {
 			const ids = this.selectedIds.filter((id) => folds.canFold(id));
 			this.stopSelecting();
-			this.#setFolds(ids, !ids.every((id) => this.foldedIds.has(id)));
+			this.#setFolds(ids, how === 'toggle' ? !ids.every((id) => this.foldedIds.has(id)) : how === 'close');
 		} else {
-			const id = folds.canFold(cursorId) ? cursorId : folds.parent(cursorId);
+			let id = folds.canFold(cursorId) ? cursorId : folds.parent(cursorId);
+			if (how === 'close') while (id && this.foldedIds.has(id)) id = folds.parent(id);
 			if (!id || !folds.canFold(id)) return;
-			this.#setFolds([id], !this.foldedIds.has(id));
+			this.#setFolds([id], how === 'toggle' ? !this.foldedIds.has(id) : how === 'close');
 		}
 		// The cursor's line may have folded away: it goes to the line it is under.
 		const lines = this.#options.lines();
