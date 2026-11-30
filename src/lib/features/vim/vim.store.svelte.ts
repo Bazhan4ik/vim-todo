@@ -2,9 +2,10 @@
 // selected (select mode, `v`), which lines are yanked (`y`, waiting for `p`), which are
 // folded (`za`), whether a title is being edited, and where a new task is being opened.
 //
-// There are two panes, each with its own cursor: the list, and a details pane that `l`
-// opens for the cursor's line (and `h` closes). While the details are open, keys move
-// and edit there; the list cursor stays where it was. `gt` / `gT` ask the page to switch
+// There are up to three panes, each with its own cursor: the list, a details pane that
+// `l` opens for the cursor's line (and `h` closes), and a pane on the left (`leftPane`,
+// e.g. the day) that `h` opens from the list (and `l` closes). While one of them is
+// open, keys move (and edit) there; the list cursor stays where it was. `gt` / `gT` ask the page to switch
 // tabs; the cursor stays on the same line if the new tab has it. With tabs, `k` on the
 // first line (or `gg`, except in the details) puts the cursor on the tab bar, where `h` / `l` switch
 // tabs and `j` goes back down. `}` / `{` jump to the next / previous group of lines (the
@@ -99,8 +100,10 @@ export interface VimOptions {
 	 * something (`CHANGING_COMMANDS`, editing or clearing a details line), e.g. to say why.
 	 */
 	readOnly?: () => void;
-	/** The details pane. Without it, `l` and `h` do nothing. */
+	/** The details pane. Without it, `l` does nothing. */
 	details?: DetailsOptions;
+	/** The pane on the left. Without it, `h` in the list does nothing. */
+	leftPane?: LeftPaneOptions;
 	/** Folding (`za`). Without it, `za` does nothing. */
 	folds?: FoldOptions;
 	/**
@@ -162,6 +165,24 @@ export interface HeaderOptions {
 	lines: () => string[];
 	/** A key on header line `id`: e.g. Enter (toggle), `dd` (delete). */
 	run: (id: string, command: Command) => void;
+}
+
+/**
+ * A pane left of the list that isn't about any one line (e.g. the day's timetable): `h`
+ * from the list opens it, `l` closes it and the cursor is back in the list. In it, `j` /
+ * `k` move its cursor one line (with a count, that many), `gg` / `G` to its first / last
+ * line (with a count, to that line), `H` / `M` / `L` to the highest / middle / lowest
+ * line in view and `zz` centres the cursor (with `screen`); `v` selects lines from where
+ * it was pressed to the cursor (Esc stops), `i` starts a new item over the selection or
+ * the cursor's line (`leftDraft`), `u` undoes.
+ */
+export interface LeftPaneOptions {
+	/** Its lines, in display order. */
+	lines: () => string[];
+	/** Where its cursor starts each time it opens; default the first line. */
+	start?: () => string | null;
+	/** Where its lines are in its own scrolling area; it opens with the cursor centred. */
+	screen?: Screen;
 }
 
 export interface DetailsOptions {
@@ -230,6 +251,28 @@ export class VimStore {
 	/** The details line being edited, if any. */
 	detailEditingId = $state<string | null>(null);
 
+	#leftOpen = $state(false);
+	#leftCursor = $state<Cursor>(START);
+	/** The pane on the left is open (and has the keys). */
+	leftOpen = $derived.by(() => this.#leftOpen && !!this.#options.leftPane);
+	/** Its line the cursor is on, while it is open. */
+	leftCursorId = $derived.by(() => (this.leftOpen ? resolve(this.#options.leftPane!.lines(), this.#leftCursor) : null));
+	/** Where `v` was pressed in it; null outside select mode. */
+	#leftAnchor = $state<Cursor | null>(null);
+	leftSelecting = $derived(this.#leftAnchor !== null);
+	/** Its selected lines, in order, from the anchor to the cursor; empty outside select mode. */
+	leftSelectedIds = $derived.by(() => {
+		if (!this.#leftAnchor || !this.leftOpen) return [];
+		const lines = this.#options.leftPane!.lines();
+		return span(lines, resolve(lines, this.#leftAnchor), this.leftCursorId);
+	});
+	/** The lines a new item is being typed over (`i`), in order; null when none is. */
+	leftDraft = $state<string[] | null>(null);
+	/** Set when it opens: the next `revealLeft` centres the cursor. */
+	#centerLeft = false;
+	/** Set by `H` / `M` / `L` in it, whose line is in view already: the next `revealLeft` leaves it be. */
+	#keepLeftScroll = false;
+
 	/** Set by `H` / `L`, whose line is in view already: the next `reveal` leaves the page be. */
 	#keepScroll = false;
 
@@ -251,6 +294,7 @@ export class VimStore {
 		if (command === 'next-tab' || command === 'previous-tab') {
 			return this.#options.switchTab?.(command === 'next-tab' ? 1 : -1);
 		}
+		if (this.leftOpen) return this.#runInLeft(command, count);
 		// In the details, `gg` goes to their first line instead; with a count, to that line.
 		if (command === 'to-tabs' && count === undefined) {
 			return this.openedId ? this.#runInDetails(command) : this.#toTabs();
@@ -265,7 +309,7 @@ export class VimStore {
 			case 'right':
 				return this.#openDetails(this.cursorId);
 			case 'left':
-				return;
+				return this.#openLeft();
 			case 'down':
 				return this.#move(count ?? 1);
 			case 'to-tabs':
@@ -335,6 +379,7 @@ export class VimStore {
 	 */
 	pick(id: string) {
 		this.#onTabs = false;
+		this.closeLeft();
 		this.#reveal(id);
 		this.#cursor = place(this.#lines(), id);
 		if (!this.openedId) return;
@@ -357,6 +402,40 @@ export class VimStore {
 		const box = this.cursorId ? screen.box(this.cursorId) : null;
 		const by = box ? revealBy(box, screen.height(), SCROLL_MARGIN_PX) : 0;
 		if (by) screen.scrollBy(by);
+	}
+
+	/** Moves the left pane's cursor to a line the user clicked. */
+	pickLeft(id: string) {
+		if (this.leftOpen) this.#leftCursor = place(this.#options.leftPane!.lines(), id);
+	}
+
+	closeLeft() {
+		this.#leftOpen = false;
+		this.#leftAnchor = null;
+		this.leftDraft = null;
+	}
+
+	/** Ends the new item over the pane's lines (saved or cancelled). */
+	stopLeftDraft() {
+		this.leftDraft = null;
+	}
+
+	/**
+	 * Scrolls the pane on the left so its cursor is in view (centred when it has just
+	 * opened), like `reveal` for the list. Called whenever that cursor moves (see VimKeys).
+	 */
+	revealLeft() {
+		const screen = this.#options.leftPane?.screen;
+		const id = this.leftCursorId;
+		if (this.#keepLeftScroll) {
+			this.#keepLeftScroll = false;
+			return;
+		}
+		const box = screen && id ? screen.box(id) : null;
+		if (!box) return;
+		const by = this.#centerLeft ? centerBy(box, screen!.height()) : revealBy(box, screen!.height(), SCROLL_MARGIN_PX);
+		this.#centerLeft = false;
+		if (by) screen!.scrollBy(by);
 	}
 
 	/** Moves the details cursor to a line the user clicked. */
@@ -385,12 +464,13 @@ export class VimStore {
 		this.#anchor = null;
 	}
 
-	/** Ends select mode, renaming, the draft and the details; e.g. when switching tabs. The register stays. */
+	/** Ends select mode, renaming, the draft and the panes; e.g. when switching tabs. The register stays. */
 	resetModes() {
 		this.stopSelecting();
 		this.renamingId = null;
 		this.draft = null;
 		this.closeDetails();
+		this.closeLeft();
 	}
 
 	/** Opens a folded line (e.g. clicking the "Hiding …" under it). */
@@ -419,6 +499,73 @@ export class VimStore {
 		this.#openedId = id;
 		const lines = details.lines(id);
 		this.#detailCursor = place(lines, details.start?.(id) ?? lines[0]);
+	}
+
+	/** `h` from the list: the cursor moves into the pane on the left, at its start line. */
+	#openLeft() {
+		const pane = this.#options.leftPane;
+		if (!pane) return;
+		this.stopSelecting();
+		this.renamingId = null;
+		this.draft = null;
+		this.#leftOpen = true;
+		this.#centerLeft = true;
+		const lines = pane.lines();
+		this.#leftCursor = place(lines, pane.start?.() ?? lines[0]);
+	}
+
+	/** Keys while the pane on the left is open (see `LeftPaneOptions`); the others do nothing. */
+	#runInLeft(command: Command, count?: number) {
+		const pane = this.#options.leftPane!;
+		const lines = pane.lines();
+		switch (command) {
+			case 'down':
+			case 'up':
+				this.#leftCursor = move(lines, this.#leftCursor, (command === 'down' ? 1 : -1) * (count ?? 1));
+				return;
+			case 'to-tabs':
+			case 'bottom': {
+				if (!lines.length) return;
+				const line = count ?? (command === 'bottom' ? lines.length : 1);
+				this.#leftCursor = place(lines, lines[Math.max(1, Math.min(line, lines.length)) - 1]);
+				return;
+			}
+			case 'screen-top':
+			case 'screen-middle':
+			case 'screen-bottom': {
+				const screen = pane.screen;
+				const id = screen && screenEdge(lines, screen.box, screen.height(), SCREEN_EDGES[command]);
+				if (!id || id === this.leftCursorId) return;
+				const box = screen.box(id);
+				this.#keepLeftScroll = box !== null && wholly(box, screen.height());
+				this.#leftCursor = place(lines, id);
+				return;
+			}
+			case 'center': {
+				const screen = pane.screen;
+				const box = screen && this.leftCursorId ? screen.box(this.leftCursorId) : null;
+				if (box) screen!.scrollBy(centerBy(box, screen!.height()));
+				return;
+			}
+			case 'select':
+				this.#leftAnchor = this.#leftAnchor ? null : this.leftCursorId ? place(lines, this.leftCursorId) : null;
+				return;
+			case 'cancel':
+				this.#leftAnchor = null;
+				return;
+			case 'edit': {
+				if (this.#options.readOnly) return this.#options.readOnly();
+				const ids = this.leftSelecting ? this.leftSelectedIds : this.leftCursorId ? [this.leftCursorId] : [];
+				this.#leftAnchor = null;
+				if (ids.length) this.leftDraft = ids;
+				return;
+			}
+			case 'undo':
+				this.#options.undo?.();
+				return;
+			case 'right':
+				return this.closeLeft();
+		}
 	}
 
 	/**

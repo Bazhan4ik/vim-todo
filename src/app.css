@@ -13,6 +13,8 @@
 	--hover: #f0f0ee;
 	--cursor-row: #f3f3f2;
 	--selected-row: #e6e6e4;
+	/* An event's block in the day pane. */
+	--event: #ebebe9;
 	/* Where a paste will land. */
 	--marker: #2f6fed;
 	--danger: #b3261e;

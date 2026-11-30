@@ -32,6 +32,8 @@ open its folder; to remove one, delete the folder and the few lines that referen
 | Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (keys and sequences like `>>` → command; add shortcuts here), `cursor.ts` (pure cursor movement and ranges), `vim.store.svelte.ts` (where the cursor is: the list, the details pane or the tab bar; select mode, register, folds, renaming, draft), `folds.ts` (folds remembered per device in a cookie), `screen.ts` (where lines are on screen, by their `data-line`: keeping the cursor in view, Ctrl+D / Ctrl+U, `zz`), `ui/VimKeys.svelte` (window key listener), `ui/VimStatus.svelte` (select / yanked badge) |
 | Job positions (the Jobs tab) | `features/jobs/` | `types.ts` (the job shape, `readJob`: reads searcher documents leniently, `sortJobs`, zod for what the app writes), `jobs.repo.server.ts` (only writes your fields, see docs/job-schema.md), `jobs.store.svelte.ts` (browser state, optimistic, undo), `view.ts` (pure: jobs as lines + subtasks, and what each vim command does to them), `format.ts` (pure: pay, deadline, the details pane's lines), `ui/` (`JobList`, `JobRow`, `JobDetails`; they reuse the task list's `DraftRow`, `RenameInput`, tag chips and detail editors) |
 | The task being worked on (Currently) | `features/currently/` | `types.ts` (`{ taskId, startedAt }`), `currently.server.ts` (kept as one setting), `currently.store.svelte.ts` (browser state; `start` / `stop` undoable, `replace` plain), `format.ts` (pure: "started 32 min ago", "finish in 18 min"), `ui/CurrentlyRow.svelte` (the line above the list) |
+| The day pane (today's timetable) | `features/day/` | `grid.ts` (pure: a day in the user's timezone as `SLOT_MINUTES` slots of real time, right on daylight-saving days; `slotAt`, `minutesIn`), `blocks.ts` (pure: events as blocks on that grid, overlapping ones side by side), `ui/DayPane.svelte` (hour lines, events, the cursor or selection, the current-time line, a new event's title: `ui/EventDraft.svelte`). Knows events only as `{ id, title, start, end }` |
+| Events (shown in the day pane) | `features/events/` | `types.ts` (an event is two instants, `start` / `end`, unlike a due date; zod), `events.repo.server.ts` (collection `events`), `events.store.svelte.ts` (the events of the span on screen: `load(from, to)`; `create` undoable) |
 | Trusted devices (everyone else can only view) | `features/devices/` | `policy.ts` (the read-only message, /trust attempts), `trust.server.ts` (cookie: an HMAC of `TRUST_KEY`), `guard.server.ts` (`guard(event)`: 403 unless trusted), `ui/` |
 
 Shared infrastructure is in `src/lib/core/`: `db.server.ts` (the one Mongo connection,
@@ -61,7 +63,9 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   `active` is the one the keys drive, and `setTab` keeps the cursor on the tab bar (or in
   the list) when it switches between the two. The tab bar
   is the list page's top row, with the nav icons (`src/routes/Nav.svelte`) on the right;
-  other pages get those icons from the layout's header.
+  it is the top of the list's column (the `top` snippet in `.list-pane`), so it is as wide
+  as the list and moves with it when a pane opens beside it. Other pages get those icons
+  from the layout's header.
 - `src/routes/+page.svelte`: creates the stores, builds the list with `layout.build(tasks,
   categories, hiddenIds, foldedIds)` (the list: tasks without a category first, then one per
   category, each a title line + its tasks) and passes it to `TaskList`, with importance
@@ -117,6 +121,16 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   stores record theirs in `list-commands.ts`. Reverses only use plain methods that record
   nothing. The list page clears the steps when it opens and closes. A new command must
   record its reverse too.
+- **Day pane** (`h` from any list line, `l` back; not from the tab bar, where `h` switches
+  tabs): today's timetable on the left of the List and Upcoming tabs, the list moving right
+  (`.split.day`), the same for every task. It is the `leftPane` of the tasks' `VimStore`
+  (lines = the slots of `dayGrid(today, tz)`, opening centred on the slot it is now; it
+  scrolls itself, `elementScreen` in vim/screen.ts). In it: `j` / `k` (with a count),
+  `gg` / `G` (with a count: that slot), `H` / `M` / `L`, `zz`, `v` (select slots, Esc
+  stops), `i` (a new event over the selection or the cursor's slot: type its title, Enter
+  saves it, `saveEvent` in +page.svelte), `u`. The page loads the day's events
+  (`events.load`) when the clock starts and when the day changes. Clicking a list line
+  closes it.
 - **Details pane** (`l` on a task or subtask, `h` back): `+page.svelte` splits into the list and
   `TaskDetails` (title, then each property). `VimStore`'s `details` option says which
   lines can open, what lines the pane has (`detailLines`) and what `dd` does there
@@ -141,6 +155,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 | `GET/POST /api/tasks`, `PATCH/DELETE /api/tasks/[id]`, `POST /api/tasks/[id]/restore`, `POST /api/tasks/reorder`, `POST /api/tasks/nest`, `POST /api/tasks/unnest`, `POST /api/tasks/delete` (bulk), `POST /api/tasks/restore` (bulk), `POST /api/tasks/discard` (remove for good: undo of creating) | tasks (nest = tasks become subtasks of another; unnest = the reverse) |
 | `GET/POST /api/categories` (POST takes `after` + `taskIds` to insert and split a section), `PATCH/DELETE /api/categories/[id]` (`?tasks=delete` also trashes its tasks), `POST /api/categories/reorder`, `POST /api/categories/restore` (Undo) | categories |
 | `GET/POST /api/currently` (`{ current: { taskId, startedAt } }`, null = none) | the task being worked on |
+| `GET /api/events?from=&to=` (ISO; the events overlapping that span), `POST /api/events` (`{ title, start, end }`), `DELETE /api/events/[id]` (for good: undo of creating) | events |
 | `GET /api/importance?tz=` | importance report for all open tasks |
 | `GET /api/calendar/connect`, `GET /api/calendar/callback`, `POST /api/calendar/disconnect` | Google OAuth |
 | `GET/POST /api/jobs` (POST: a job of your own), `GET/PATCH /api/jobs/[id]` (GET adds the posting's full text), `POST /api/jobs/delete`, `POST /api/jobs/restore`, `POST /api/jobs/discard` (only jobs you added), `POST /api/jobs/reorder` | jobs |

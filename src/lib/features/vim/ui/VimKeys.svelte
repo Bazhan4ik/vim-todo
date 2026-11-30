@@ -13,6 +13,11 @@
 		void vim.tabsFocused;
 		untrack(() => vim.reveal());
 	});
+	// The same for the pane on the left, which scrolls on its own.
+	$effect(() => {
+		void vim.leftCursorId;
+		untrack(() => vim.revealLeft());
+	});
 
 	// Keys typed so far of an unfinished sequence like `>>`, and a count before it (`5j`).
 	let pending: string[] = [];

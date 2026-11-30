@@ -8,7 +8,8 @@
 	// does to tasks and categories is in ./list-commands.ts; folds (`za`) are kept in vim
 	// and remembered in a cookie (vim/folds.ts). The task being worked on (`f`) shows
 	// above the List tab's list as the Currently line, a vim `header` line without a
-	// number. Feature logic lives in src/lib/features/*.
+	// number. `h` from the list opens today's timetable on the left (the day pane, `l`
+	// closes it). Feature logic lives in src/lib/features/*.
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -20,7 +21,11 @@
 	import { CategoriesStore } from '#lib/features/categories/categories.store.svelte.ts';
 	import { CurrentlyStore } from '#lib/features/currently/currently.store.svelte.ts';
 	import CurrentlyRow from '#lib/features/currently/ui/CurrentlyRow.svelte';
+	import { eventBlocks } from '#lib/features/day/blocks.ts';
+	import { dateIn, dayGrid, slotAt } from '#lib/features/day/grid.ts';
+	import DayPane from '#lib/features/day/ui/DayPane.svelte';
 	import { READ_ONLY_MESSAGE } from '#lib/features/devices/policy.ts';
+	import { EventsStore } from '#lib/features/events/events.store.svelte.ts';
 	import DeviceBanner from '#lib/features/devices/ui/DeviceBanner.svelte';
 	import { ImportanceStore } from '#lib/features/importance/importance.store.svelte.ts';
 	import ImportanceNote from '#lib/features/importance/ui/ImportanceNote.svelte';
@@ -50,7 +55,7 @@
 	import TaskList from '#lib/features/tasks/ui/TaskList.svelte';
 	import type { DueTone, Task } from '#lib/features/tasks/types.ts';
 	import { rememberFolds } from '#lib/features/vim/folds.ts';
-	import { windowScreen } from '#lib/features/vim/screen.ts';
+	import { elementScreen, windowScreen } from '#lib/features/vim/screen.ts';
 	import { VimStore } from '#lib/features/vim/vim.store.svelte.ts';
 	import VimKeys from '#lib/features/vim/ui/VimKeys.svelte';
 	import VimStatus from '#lib/features/vim/ui/VimStatus.svelte';
@@ -69,6 +74,7 @@
 	const jobs = new JobsStore(data.jobs);
 	// svelte-ignore state_referenced_locally
 	const currently = new CurrentlyStore(data.currently);
+	const events = new EventsStore();
 	const importance = new ImportanceStore();
 	// A due date is red when it's late or the task should be started now, amber when time is getting short.
 	function dueTone(task: Task): DueTone | null {
@@ -172,10 +178,35 @@
 			lines: () => (currentTask ? [CURRENTLY_LINE] : []),
 			run: currentlyKeys(context, readOnly)
 		},
+		// h: today's timetable, its cursor on the slot it is now.
+		leftPane: {
+			lines: () => day.slots.map((s) => s.id),
+			start: () => slotAt(day, clock.now ?? Date.now())?.id ?? null,
+			screen: elementScreen(() => document.querySelector<HTMLElement>('[data-day-scroller]'))
+		},
 		// H / L, Ctrl+D / Ctrl+U: the list scrolls with the window.
 		screen: windowScreen
 	});
 	const onCurrently = $derived(!vim.tabsFocused && vim.cursorId === CURRENTLY_LINE);
+
+	// The day pane's day: today where the user is (it moves on at midnight), and its events.
+	const today = $derived(dateIn(clock.now ?? Date.now(), clock.tz));
+	const day = $derived(dayGrid(today, clock.tz));
+	const blocks = $derived(eventBlocks(day, events.events));
+	// Once the clock knows the timezone, and again when the day changes.
+	const clockStarted = $derived(clock.now !== null);
+	$effect(() => {
+		if (clockStarted) events.load(day.start, day.end).catch(() => {});
+	});
+
+	/** `i` in the day pane, then Enter: an event over the slots typed on. */
+	async function saveEvent(title: string): Promise<string | null> {
+		const slots = day.slots.filter((s) => vim.leftDraft?.includes(s.id));
+		if (!slots.length) return null;
+		const start = new Date(slots[0].start).toISOString();
+		const end = new Date(slots[slots.length - 1].end).toISOString();
+		return (await events.create({ title, start, end }))?.id ?? null;
+	}
 
 	/** The task (and subtask) a line is: a list line's, or the Currently line's task; null for a title. */
 	function lineTask(id: string): { taskId: string; subtaskId: string | null } | null {
@@ -272,6 +303,7 @@
 			tasks.reload().catch(() => {});
 			jobs.reload().catch(() => {});
 			currently.reload().catch(() => {});
+			events.reload().catch(() => {});
 			importance.refresh();
 		};
 		document.addEventListener('visibilitychange', onVisible);
@@ -289,51 +321,58 @@
 <VimKeys vim={active} />
 <VimStatus vim={active} />
 
-<!-- In place of the layout's header: the tabs, then the nav. -->
-<header class="top">
-	<Tabs
-		tabs={SHOWN_TABS}
-		active={tab}
-		onselect={setTab}
-		focused={active.tabsFocused}
-		hint="gt / gT to switch tabs, or gg (or k from the top line), then h / l"
-	/>
-	<Nav />
-</header>
-<DeviceBanner device={data.device} />
+<!-- In place of the layout's header: the tabs, then the nav. It is the top of the list's
+     column, so it is as wide as the list and stays above it when a pane opens beside it. -->
+{#snippet top()}
+	<header class="top">
+		<Tabs
+			tabs={SHOWN_TABS}
+			active={tab}
+			onselect={setTab}
+			focused={active.tabsFocused}
+			hint="gt / gT to switch tabs, or gg (or k from the top line), then h / l"
+		/>
+		<Nav />
+	</header>
+	<DeviceBanner device={data.device} />
+{/snippet}
 
 {#if tab === 'calendar'}
 	<!-- The calendar: empty for now. -->
+	{@render top()}
 {:else if tab === 'jobs'}
 	<!-- Positions to apply to, found by the searcher (docs/job-schema.md) or added here. -->
 	<div class="split" class:open={jobDetail}>
 		<div class="list-pane">
-			<JobList
-				jobs={jobView.jobs}
-				store={jobs}
-				now={clock.now}
-				tz={clock.tz}
-				{readOnly}
-				cursorId={jobsVim.tabsFocused ? null : jobsVim.cursorId}
-				lineNumber={(id) => jobsVim.numbers.get(id)}
-				selectedIds={jobSelected}
-				hiddenIds={jobHidden}
-				foldedIds={jobView.folded}
-				markerId={jobMarkerId}
-				renamingId={jobsVim.renamingId}
-				draft={jobsVim.draft}
-				onpick={(id) => jobsVim.pick(id)}
-				onunfold={(id) => jobsVim.unfold(id)}
-				onrenamed={() => jobsVim.stopRenaming()}
-				ondraftdone={(id) => jobsVim.stopDraft(id)}
-			>
-				{#snippet empty()}
-					<p class="empty">
-						No jobs yet. The searcher adds them (see <kbd>docs/job-schema.md</kbd>), or press <kbd>o</kbd> to add one
-						yourself.
-					</p>
-				{/snippet}
-			</JobList>
+			{@render top()}
+			<div class="list-body">
+				<JobList
+					jobs={jobView.jobs}
+					store={jobs}
+					now={clock.now}
+					tz={clock.tz}
+					{readOnly}
+					cursorId={jobsVim.tabsFocused ? null : jobsVim.cursorId}
+					lineNumber={(id) => jobsVim.numbers.get(id)}
+					selectedIds={jobSelected}
+					hiddenIds={jobHidden}
+					foldedIds={jobView.folded}
+					markerId={jobMarkerId}
+					renamingId={jobsVim.renamingId}
+					draft={jobsVim.draft}
+					onpick={(id) => jobsVim.pick(id)}
+					onunfold={(id) => jobsVim.unfold(id)}
+					onrenamed={() => jobsVim.stopRenaming()}
+					ondraftdone={(id) => jobsVim.stopDraft(id)}
+				>
+					{#snippet empty()}
+						<p class="empty">
+							No jobs yet. The searcher adds them (see <kbd>docs/job-schema.md</kbd>), or press <kbd>o</kbd> to add one
+							yourself.
+						</p>
+					{/snippet}
+				</JobList>
+			</div>
 		</div>
 		{#if jobDetail}
 			<div class="detail-pane">
@@ -351,51 +390,70 @@
 		{/if}
 	</div>
 {:else}
-	<!-- With a task's details open (`l`), the page splits: the list on the left, the details on the right. -->
-	<div class="split" class:open={detail}>
-		<div class="list-pane">
-			{#if currentTask}
-				<!-- Only the task's own line, never its subtasks. -->
-				<CurrentlyRow
-					lineId={CURRENTLY_LINE}
-					title={currentTask.title}
-					startedAt={currently.current?.startedAt ?? null}
-					estimate={currentTask.properties.estimate}
+	<!-- With a task's details open (`l`), the page splits: the list on the left, the details on
+	     the right. With the day pane open (`h`), the day is on the left and the list on the right. -->
+	<div class="split" class:open={detail} class:day={vim.leftOpen}>
+		{#if vim.leftOpen}
+			<div class="day-pane">
+				<DayPane
+					{day}
 					now={clock.now}
-					cursor={onCurrently}
-					onpick={() => vim.pick(CURRENTLY_LINE)}
+					{blocks}
+					cursorId={vim.leftCursorId}
+					selectedIds={vim.leftSelectedIds}
+					draftIds={vim.leftDraft}
+					savedraft={saveEvent}
+					ondraftdone={() => vim.stopLeftDraft()}
+					onpick={(id) => vim.pickLeft(id)}
 				/>
-			{/if}
-			<TaskList
-				sections={view.sections}
-				store={tasks}
-				now={clock.now}
-				tz={clock.tz}
-				{readOnly}
-				cursorId={vim.tabsFocused ? null : vim.cursorId}
-				lineNumber={(id) => vim.numbers.get(id)}
-				{selectedIds}
-				{hiddenIds}
-				foldedIds={view.folded}
-				{markerId}
-				renamingId={vim.renamingId}
-				onpick={(id) => vim.pick(id)}
-				onunfold={(id) => vim.unfold(id)}
-				onrenamed={() => vim.stopRenaming()}
-				onrenamesection={renameSection(context)}
-				{draft}
-				onaddsection={layout.titles ? addSection(context) : undefined}
-				ondraftdone={(id) => vim.stopDraft(id)}
-				prefix={layout.titles ? undefined : (task) => categories.name(task.categoryId)}
-				{dueTone}
-			>
-				{#snippet empty()}
-					<p class="empty">
-						Nothing here yet. Press <kbd>o</kbd> to add a task{#if layout.titles}, or type
-					<kbd>#Name</kbd> in it for a category{/if}.
-					</p>
-				{/snippet}
-			</TaskList>
+			</div>
+		{/if}
+		<div class="list-pane">
+			{@render top()}
+			<div class="list-body">
+				{#if currentTask}
+					<!-- Only the task's own line, never its subtasks. -->
+					<CurrentlyRow
+						lineId={CURRENTLY_LINE}
+						title={currentTask.title}
+						startedAt={currently.current?.startedAt ?? null}
+						estimate={currentTask.properties.estimate}
+						now={clock.now}
+						cursor={onCurrently}
+						onpick={() => vim.pick(CURRENTLY_LINE)}
+					/>
+				{/if}
+				<TaskList
+					sections={view.sections}
+					store={tasks}
+					now={clock.now}
+					tz={clock.tz}
+					{readOnly}
+					cursorId={vim.tabsFocused ? null : vim.cursorId}
+					lineNumber={(id) => vim.numbers.get(id)}
+					{selectedIds}
+					{hiddenIds}
+					foldedIds={view.folded}
+					{markerId}
+					renamingId={vim.renamingId}
+					onpick={(id) => vim.pick(id)}
+					onunfold={(id) => vim.unfold(id)}
+					onrenamed={() => vim.stopRenaming()}
+					onrenamesection={renameSection(context)}
+					{draft}
+					onaddsection={layout.titles ? addSection(context) : undefined}
+					ondraftdone={(id) => vim.stopDraft(id)}
+					prefix={layout.titles ? undefined : (task) => categories.name(task.categoryId)}
+					{dueTone}
+				>
+					{#snippet empty()}
+						<p class="empty">
+							Nothing here yet. Press <kbd>o</kbd> to add a task{#if layout.titles}, or type
+						<kbd>#Name</kbd> in it for a category{/if}.
+						</p>
+					{/snippet}
+				</TaskList>
+			</div>
 		</div>
 		{#if detail}
 			<div class="detail-pane">
@@ -426,15 +484,29 @@
 		gap: 12px;
 		margin-bottom: 22px;
 	}
-	.split.open {
+	.split.open,
+	.split.day {
 		display: grid;
 		grid-template-columns: minmax(0, 720px) minmax(0, 440px);
 		justify-content: center;
 		gap: 40px;
 	}
+	/* The day pane as wide as the details, on the other side. */
+	.split.day {
+		grid-template-columns: minmax(0, 440px) minmax(0, 720px);
+	}
 	/* The page (header included) widens to fit both. */
-	:global(.page:has(.split.open)) {
+	:global(.page:has(.split.open, .split.day)) {
 		max-width: 1240px;
+	}
+	/* As tall as the window; the day scrolls inside it (see DayPane). */
+	.day-pane {
+		position: sticky;
+		top: 24px;
+		align-self: start;
+		height: calc(100vh - 48px);
+		padding-right: 28px;
+		border-right: 1px solid var(--border);
 	}
 	.detail-pane {
 		position: sticky;
@@ -445,17 +517,26 @@
 		padding-left: 28px;
 		border-left: 1px solid var(--border);
 	}
-	/* No room for both: the details take the screen until h. */
+	/* No room for both: under the tabs, the details take the screen until h, the day until l. */
 	@media (max-width: 900px) {
-		.split.open {
+		.split.open,
+		.split.day {
 			grid-template-columns: minmax(0, 1fr);
 		}
-		.split.open .list-pane {
+		.list-pane {
+			order: -1;
+		}
+		.split.open .list-body,
+		.split.day .list-body {
 			display: none;
 		}
 		.detail-pane {
 			padding-left: 0;
 			border-left: 0;
+		}
+		.day-pane {
+			padding-right: 0;
+			border-right: 0;
 		}
 	}
 	.empty {

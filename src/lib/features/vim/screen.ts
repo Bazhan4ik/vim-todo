@@ -15,3 +15,23 @@ export const windowScreen: Screen = {
 	scrollBy: (px) => window.scrollBy({ top: px, behavior: 'instant' }),
 	scrollToTop: () => window.scrollTo({ top: 0, behavior: 'instant' })
 };
+
+/**
+ * Lines in an element that scrolls on its own (e.g. a side pane): where they are in its
+ * visible area, found by their `data-line` inside it. `element` may be missing (closed).
+ */
+export function elementScreen(element: () => HTMLElement | null): Screen {
+	return {
+		box: (id) => {
+			const area = element();
+			const line = area?.querySelector(`[data-line="${CSS.escape(id)}"]`);
+			if (!area || !line) return null;
+			const view = area.getBoundingClientRect();
+			const { top, bottom } = line.getBoundingClientRect();
+			return { top: top - view.top, bottom: bottom - view.top };
+		},
+		height: () => element()?.clientHeight ?? 0,
+		scrollBy: (px) => element()?.scrollBy({ top: px, behavior: 'instant' }),
+		scrollToTop: () => element()?.scrollTo({ top: 0, behavior: 'instant' })
+	};
+}

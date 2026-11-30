@@ -782,3 +782,174 @@ describe('header lines', () => {
 		expect(vim.cursorId).toBe('a1');
 	});
 });
+
+describe('the pane on the left', () => {
+	// The list "a, b" (b has details) and a left pane "s0 … s4" starting at s2.
+	function withLeft() {
+		const vim = new VimStore({
+			lines: () => ['a', 'b'],
+			header: { lines: () => ['now'], run: () => {} },
+			details: { canOpen: (id) => id === 'b', lines: () => ['title', 'note'] },
+			leftPane: { lines: () => ['s0', 's1', 's2', 's3', 's4'], start: () => 's2' },
+			switchTab: () => {}
+		});
+		return vim;
+	}
+
+	it('opens with h from any list line (the header too), at its start line', () => {
+		const vim = withLeft();
+		vim.run('left');
+		expect(vim.leftOpen).toBe(true);
+		expect(vim.leftCursorId).toBe('s2');
+		vim.run('right');
+		vim.run('down');
+		vim.run('down');
+		vim.run('left');
+		expect(vim.leftCursorId).toBe('s2');
+	});
+
+	it('moves one line with j / k (a count: that many), stopping at the ends; the list cursor stays', () => {
+		const vim = withLeft();
+		vim.run('down');
+		vim.run('left');
+		vim.run('down');
+		expect(vim.leftCursorId).toBe('s3');
+		vim.run('down', 5);
+		expect(vim.leftCursorId).toBe('s4');
+		vim.run('up', 3);
+		expect(vim.leftCursorId).toBe('s1');
+		vim.run('up', 9);
+		expect(vim.leftCursorId).toBe('s0');
+		expect(vim.cursorId).toBe('a');
+	});
+
+	it('closes with l, back in the list where the cursor was', () => {
+		const vim = withLeft();
+		vim.run('down', 2);
+		vim.run('left');
+		vim.run('right');
+		expect(vim.leftOpen).toBe(false);
+		expect(vim.leftCursorId).toBeNull();
+		expect(vim.cursorId).toBe('b');
+		expect(vim.openedId).toBeNull(); // l closed the pane, it didn't open the details
+	});
+
+	it('goes to the first / last line with gg / G, and to line n with a count', () => {
+		const vim = withLeft();
+		vim.run('left');
+		vim.run('bottom');
+		expect(vim.leftCursorId).toBe('s4');
+		vim.run('to-tabs');
+		expect(vim.leftCursorId).toBe('s0');
+		expect(vim.tabsFocused).toBe(false);
+		vim.run('bottom', 2);
+		expect(vim.leftCursorId).toBe('s1');
+		vim.run('to-tabs', 99);
+		expect(vim.leftCursorId).toBe('s4');
+	});
+
+	it('selects from where v was pressed to the cursor; Esc or v again stops', () => {
+		const vim = withLeft();
+		vim.run('left');
+		vim.run('select');
+		vim.run('down', 2);
+		expect(vim.leftSelectedIds).toEqual(['s2', 's3', 's4']);
+		vim.run('up', 4);
+		expect(vim.leftSelectedIds).toEqual(['s0', 's1', 's2']);
+		vim.run('cancel');
+		expect(vim.leftSelecting).toBe(false);
+		vim.run('select');
+		vim.run('select');
+		expect(vim.leftSelectedIds).toEqual([]);
+		expect(vim.selecting).toBe(false); // the list's select mode is another thing
+	});
+
+	it('starts a new item over the selection, or the cursor’s line, with i', () => {
+		const vim = withLeft();
+		vim.run('left');
+		vim.run('edit');
+		expect(vim.leftDraft).toEqual(['s2']);
+		vim.stopLeftDraft();
+		vim.run('select');
+		vim.run('down');
+		vim.run('edit');
+		expect(vim.leftDraft).toEqual(['s2', 's3']);
+		expect(vim.leftSelecting).toBe(false);
+		vim.run('right');
+		expect(vim.leftDraft).toBeNull();
+	});
+
+	it('doesn’t start one on a device that can only view', () => {
+		let refused = 0;
+		const vim = new VimStore({ lines: () => ['a'], leftPane: { lines: () => ['s0'] }, readOnly: () => void refused++ });
+		vim.run('left');
+		vim.run('edit');
+		expect(vim.leftDraft).toBeNull();
+		expect(refused).toBe(1);
+	});
+
+	it('undoes with u, and ignores the keys it has no use for', () => {
+		let undone = 0;
+		const vim = new VimStore({ lines: () => ['a', 'b'], leftPane: { lines: () => ['s0', 's1'] }, undo: () => void undone++ });
+		vim.run('left');
+		vim.run('undo');
+		vim.run('delete');
+		vim.run('open-below');
+		vim.run('left');
+		expect(undone).toBe(1);
+		expect(vim.draft).toBeNull();
+		expect(vim.leftOpen).toBe(true);
+	});
+
+	it('goes to the highest / lowest line in view with H / L without scrolling, and centres with zz', () => {
+		// Lines 100px tall, s0 at 0; the pane shows 250px from `scrolled`.
+		let scrolled = 0;
+		const screen = {
+			box: (id: string) => {
+				const top = Number(id.slice(1)) * 100 - scrolled;
+				return { top, bottom: top + 100 };
+			},
+			height: () => 250,
+			scrollBy: (by: number) => void (scrolled += by),
+			scrollToTop: () => void (scrolled = 0)
+		};
+		const vim = new VimStore({ lines: () => ['a'], leftPane: { lines: () => ['s0', 's1', 's2', 's3', 's4'], screen } });
+		vim.run('left');
+		vim.revealLeft(); // opening: s0 centred (a real pane stops at its top)
+		expect(scrolled).toBe(-75);
+		scrolled = 100; // s1 and s2 wholly in view
+		vim.run('screen-bottom');
+		vim.revealLeft();
+		expect(vim.leftCursorId).toBe('s2');
+		expect(scrolled).toBe(100);
+		vim.run('screen-top');
+		vim.revealLeft();
+		expect(vim.leftCursorId).toBe('s1');
+		expect(scrolled).toBe(100);
+		vim.run('center');
+		expect(scrolled).toBe(25); // s1's middle (50 in view) to the pane's (125)
+	});
+
+	it('doesn’t open from the tab bar (h switches tabs there) or the details (h closes them)', () => {
+		const vim = withLeft();
+		vim.run('to-tabs');
+		vim.run('left');
+		expect(vim.leftOpen).toBe(false);
+		vim.run('down', 2);
+		vim.run('right');
+		expect(vim.openedId).toBe('b');
+		vim.run('left');
+		expect(vim.openedId).toBeNull();
+		expect(vim.leftOpen).toBe(false);
+	});
+
+	it('closes when a list line is clicked or the tab changes', () => {
+		const vim = withLeft();
+		vim.run('left');
+		vim.pick('b');
+		expect(vim.leftOpen).toBe(false);
+		vim.run('left');
+		vim.resetModes();
+		expect(vim.leftOpen).toBe(false);
+	});
+});
