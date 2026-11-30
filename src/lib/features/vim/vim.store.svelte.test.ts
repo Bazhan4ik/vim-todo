@@ -684,3 +684,101 @@ describe('counts', () => {
 		expect(vim.openedId).toBe('b');
 	});
 });
+
+describe('header lines', () => {
+	// A header line "now" above the list "a1, a2, b1" (sections a and b).
+	function headed() {
+		const state = $state({ header: ['now'] });
+		const ran: string[] = [];
+		const vim = new VimStore({
+			lines: () => ['a1', 'a2', 'b1'],
+			group: (id) => id[0],
+			actions: { delete: (ids) => void ran.push(`delete ${ids}`) },
+			header: { lines: () => state.header, run: (id, command) => void ran.push(`${id} ${command}`) },
+			switchTab: () => {}
+		});
+		return { state, ran, vim };
+	}
+
+	it('starts on the header line and moves on and off it like any line', () => {
+		const { vim } = headed();
+		expect(vim.cursorId).toBe('now');
+		vim.run('down');
+		expect(vim.cursorId).toBe('a1');
+		vim.run('up');
+		expect(vim.cursorId).toBe('now');
+		vim.run('up');
+		expect(vim.tabsFocused).toBe(true);
+		vim.run('down');
+		expect(vim.cursorId).toBe('now');
+	});
+
+	it('gives the header line no number: line 1 is the list’s first', () => {
+		const { vim } = headed();
+		expect([...vim.numbers.entries()]).toEqual([
+			['a1', 1],
+			['a2', 2],
+			['b1', 3]
+		]);
+		vim.run('bottom', 1);
+		expect(vim.cursorId).toBe('a1');
+		vim.run('to-tabs');
+		vim.run('down', 3);
+		expect(vim.cursorId).toBe('b1');
+	});
+
+	it('sends the keys that aren’t moves on a header line to the page', () => {
+		const { vim, ran } = headed();
+		vim.run('toggle');
+		vim.run('delete');
+		vim.run('select');
+		vim.run('right'); // no details here
+		expect(ran).toEqual(['now toggle', 'now delete', 'now select']);
+		expect(vim.selecting).toBe(false);
+		vim.run('down');
+		vim.run('delete');
+		expect(ran.at(-1)).toBe('delete a1');
+	});
+
+	it('is a section of its own for } and {', () => {
+		const { vim } = headed();
+		vim.run('next-section');
+		expect(vim.cursorId).toBe('a1');
+		vim.run('next-section');
+		expect(vim.cursorId).toBe('b1');
+		vim.run('previous-section');
+		vim.run('previous-section');
+		expect(vim.cursorId).toBe('now');
+	});
+
+	it('keeps select mode off the header line', () => {
+		const { vim } = headed();
+		vim.run('down');
+		vim.run('select');
+		vim.run('up');
+		vim.run('up');
+		expect(vim.cursorId).toBe('a1');
+		expect(vim.selectedIds).toEqual(['a1']);
+	});
+
+	it('opens and closes the header line’s details with l / h, like a list line’s', () => {
+		const vim = new VimStore({
+			lines: () => ['a1'],
+			header: { lines: () => ['now'], run: () => {} },
+			details: { canOpen: () => true, lines: () => ['title', 'note'] }
+		});
+		vim.run('right');
+		expect(vim.openedId).toBe('now');
+		vim.run('down');
+		expect(vim.detailCursorId).toBe('note');
+		vim.run('left');
+		expect(vim.openedId).toBeNull();
+		expect(vim.cursorId).toBe('now');
+	});
+
+	it('moves to the list when the header line goes away', () => {
+		const { vim, state } = headed();
+		state.header = [];
+		expect(vim.cursorId).toBe('a1');
+	});
+});

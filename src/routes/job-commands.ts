@@ -1,7 +1,6 @@
 // What the vim commands do on the Jobs tab: the glue between the vim feature (which only
 // knows line ids) and the jobs feature (the line rules in jobs/view.ts), like
 // list-commands.ts is for tasks. Used by +page.svelte.
-import { confirm } from '#lib/core/confirm.svelte.ts';
 import { notify } from '#lib/core/notify.svelte.ts';
 import { remember } from '#lib/core/undo.svelte.ts';
 import type { JobsStore } from '#lib/features/jobs/jobs.store.svelte.ts';
@@ -29,7 +28,7 @@ interface Context {
 	fullView: () => JobView;
 }
 
-export function jobActions({ jobs, view }: Context): Record<ActionCommand, LinesAction> {
+export function jobActions({ jobs, view }: Context): Record<Exclude<ActionCommand, 'focus'>, LinesAction> {
 	return {
 		// >>: jobs you added go into the job above, as subtasks. A found posting stays a job.
 		indent: (ids) => {
@@ -51,20 +50,8 @@ export function jobActions({ jobs, view }: Context): Record<ActionCommand, Lines
 			return first;
 		},
 		// dd: a job leaves the list (the searcher won't add it again); a subtask is deleted.
-		delete: async (ids) => {
-			const plan = deletePlan(view().lines, ids);
-			const subtaskCount = plan.subtasks.reduce((n, g) => n + g.subtaskIds.length, 0);
-			if (plan.jobIds.length === 0 && subtaskCount === 0) return;
-			const single = plan.jobIds.length === 1 && subtaskCount === 0 ? jobs.get(plan.jobIds[0]) : null;
-			const what = single ? `“${single.company ? `${single.company}: ` : ''}${single.title}”` : jobCountLabel(plan.jobIds.length, subtaskCount);
-			const ok = await confirm({
-				title: `Delete ${what}?`,
-				message: plan.jobIds.length ? 'The searcher won’t add a deleted job again. Undo (u) brings it back.' : undefined,
-				confirmLabel: 'Delete',
-				danger: true
-			});
-			if (ok) await jobs.removeMany(plan);
-		},
+		// No question asked: `u` brings them back.
+		delete: (ids) => jobs.removeMany(deletePlan(view().lines, ids)),
 		// Enter: tick or untick each job (applied) and subtask (done).
 		toggle: (ids) => jobs.setApplied(togglePlan(view(), ids))
 	};

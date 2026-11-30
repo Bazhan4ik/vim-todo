@@ -4,9 +4,10 @@
 //
 // Commands that change more than one store record their undo here (`remember`, see
 // core/undo); commands of a single store record it in that store.
-import { confirm } from '#lib/core/confirm.svelte.ts';
+import { notify } from '#lib/core/notify.svelte.ts';
 import { notifyUndoable, remember } from '#lib/core/undo.svelte.ts';
 import type { CategoriesStore } from '#lib/features/categories/categories.store.svelte.ts';
+import type { CurrentlyStore } from '#lib/features/currently/currently.store.svelte.ts';
 import {
 	countLabel,
 	deletePlan,
@@ -18,19 +19,20 @@ import {
 	registerFrom,
 	splitPlan,
 	togglePlan,
-	type DeletePlan,
 	type Layout,
 	type Slot,
 	type View
 } from '#lib/features/tasks/outline.ts';
 import { formatDateLong } from '#lib/features/tasks/due.ts';
 import type { TasksStore } from '#lib/features/tasks/tasks.store.svelte.ts';
-import type { ActionCommand } from '#lib/features/vim/keymap.ts';
+import type { ActionCommand, Command } from '#lib/features/vim/keymap.ts';
 import type { LinesAction, VimOptions } from '#lib/features/vim/vim.store.svelte.ts';
 
 interface Context {
 	tasks: TasksStore;
 	categories: CategoriesStore;
+	/** The task being worked on (the Currently line). */
+	currently: CurrentlyStore;
 	/** What is on screen (yanked lines hidden). */
 	view: () => View;
 	/** Everything, including yanked lines, laid out as the list. */
@@ -39,7 +41,7 @@ interface Context {
 	layout: () => Layout;
 }
 
-export function listActions({ tasks, categories, view }: Context): Record<ActionCommand, LinesAction> {
+export function listActions({ tasks, categories, currently, view }: Context): Record<ActionCommand, LinesAction> {
 	return {
 		// >>: the tasks go into the task above the topmost one (same section).
 		indent: (ids) => {
@@ -56,16 +58,55 @@ export function listActions({ tasks, categories, view }: Context): Record<Action
 			return first;
 		},
 		// dd: a title deletes the category and its tasks, a task the task, a subtask the subtask.
+		// No question asked: `u` brings them back.
 		delete: async (ids) => {
 			const plan = deletePlan(view().lines, ids);
-			if (await confirm(deleteQuestion(plan, { tasks, categories, view }))) {
-				for (const id of plan.sectionIds) await removeSection(id, { tasks, categories });
-				await tasks.removeMany(plan);
-			}
+			for (const id of plan.sectionIds) await removeSection(id, { tasks, categories });
+			await tasks.removeMany(plan);
 		},
 		// Enter: tick or untick each task and subtask on its own (titles are skipped).
-		toggle: (ids) => tasks.setDone(togglePlan(view(), ids))
+		toggle: (ids) => tasks.setDone(togglePlan(view(), ids)),
+		// f: the task becomes the one being worked on (a subtask's task: the Currently line
+		// shows tasks only); f on it again, it stops being.
+		focus: (ids) => {
+			const taskIds = new Set(ids.flatMap((id) => view().lines.find((l) => l.id === id)?.taskId ?? []));
+			if (taskIds.size !== 1) {
+				if (taskIds.size > 1) notify('Pick one task to work on.');
+				return;
+			}
+			const task = tasks.get([...taskIds][0]);
+			if (!task) return;
+			if (task.done) return notify('That task is done already.');
+			if (currently.taskId === task.id) return currently.stop(`stopped working on “${short(task.title)}”`);
+			return currently.start(task.id, `started working on “${short(task.title)}”`);
+		}
 	};
+}
+
+/**
+ * Keys on the Currently line (the moves, `l` / `h` and `u` work as on any line): Enter
+ * ticks the task and takes it off the line, `dd` (or `f`) only takes it off the line,
+ * the task stays in the list. Each is one undo step.
+ */
+export function currentlyKeys({ tasks, currently }: Pick<Context, 'tasks' | 'currently'>, readOnly?: () => void) {
+	return async (_id: string, command: Command) => {
+		const before = currently.current;
+		const task = before ? tasks.get(before.taskId) : undefined;
+		if (!task || (command !== 'toggle' && command !== 'delete' && command !== 'focus')) return;
+		if (readOnly) return readOnly();
+		const title = `“${short(task.title)}”`;
+		if (command !== 'toggle') return currently.stop(`stopped working on ${title}`);
+		await tasks.update(task.id, { done: true });
+		await currently.replace(null);
+		notifyUndoable(`Done: ${title}.`, `finished ${title}`, async () => {
+			await tasks.update(task.id, { done: false });
+			await currently.replace(before);
+		});
+	};
+}
+
+function short(text: string, max = 40) {
+	return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
 /** `i` on a title: rename the category (undoable). */
@@ -75,28 +116,6 @@ export function renameSection({ categories }: Pick<Context, 'categories'>) {
 		if (before === null || before === name) return;
 		await categories.rename(id, name);
 		remember(`renamed “${before}”`, () => categories.rename(id, before));
-	};
-}
-
-function deleteQuestion(plan: DeletePlan, { tasks, categories, view }: Pick<Context, 'tasks' | 'categories' | 'view'>) {
-	const subtaskCount = plan.subtasks.reduce((n, g) => n + g.subtaskIds.length, 0);
-	const danger = { confirmLabel: 'Delete', danger: true };
-	if (plan.sectionIds.length) {
-		const id = plan.sectionIds[0];
-		const count = view().sections.find((s) => s.id === id)?.tasks.length ?? 0;
-		return {
-			...danger,
-			title: `Delete “${categories.name(id)}”${count ? ` and its ${countLabel(count, 0)}` : ''}?`,
-			message: count ? 'The tasks stay in Settings → Trash for 30 days.' : undefined
-		};
-	}
-	const single = plan.taskIds.length === 1 && subtaskCount === 0 && tasks.get(plan.taskIds[0]);
-	return {
-		...danger,
-		title: `Delete ${single ? `“${single.title}”` : countLabel(plan.taskIds.length, subtaskCount)}?`,
-		message: plan.taskIds.length
-			? 'Subtasks of a deleted task go with it. Deleted tasks stay in Settings → Trash for 30 days.'
-			: undefined
 	};
 }
 

@@ -31,6 +31,7 @@ open its folder; to remove one, delete the folder and the few lines that referen
 | Claude connector (MCP) | `features/claude/` | `mcp.server.ts` (endpoint), `tools.server.ts`, `prompts.server.ts`, `brief.server.ts` (the "get me started" instructions), `context.server.ts` (shared lookups/formatting), `link.ts`, `ui/` |
 | Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (keys and sequences like `>>` → command; add shortcuts here), `cursor.ts` (pure cursor movement and ranges), `vim.store.svelte.ts` (where the cursor is: the list, the details pane or the tab bar; select mode, register, folds, renaming, draft), `folds.ts` (folds remembered per device in a cookie), `screen.ts` (where lines are on screen, by their `data-line`: keeping the cursor in view, Ctrl+D / Ctrl+U, `zz`), `ui/VimKeys.svelte` (window key listener), `ui/VimStatus.svelte` (select / yanked badge) |
 | Job positions (the Jobs tab) | `features/jobs/` | `types.ts` (the job shape, `readJob`: reads searcher documents leniently, `sortJobs`, zod for what the app writes), `jobs.repo.server.ts` (only writes your fields, see docs/job-schema.md), `jobs.store.svelte.ts` (browser state, optimistic, undo), `view.ts` (pure: jobs as lines + subtasks, and what each vim command does to them), `format.ts` (pure: pay, deadline, the details pane's lines), `ui/` (`JobList`, `JobRow`, `JobDetails`; they reuse the task list's `DraftRow`, `RenameInput`, tag chips and detail editors) |
+| The task being worked on (Currently) | `features/currently/` | `types.ts` (`{ taskId, startedAt }`), `currently.server.ts` (kept as one setting), `currently.store.svelte.ts` (browser state; `start` / `stop` undoable, `replace` plain), `format.ts` (pure: "started 32 min ago", "finish in 18 min"), `ui/CurrentlyRow.svelte` (the line above the list) |
 | Trusted devices (everyone else can only view) | `features/devices/` | `policy.ts` (the read-only message, /trust attempts), `trust.server.ts` (cookie: an HMAC of `TRUST_KEY`), `guard.server.ts` (`guard(event)`: 403 unless trusted), `ui/` |
 
 Shared infrastructure is in `src/lib/core/`: `db.server.ts` (the one Mongo connection,
@@ -49,7 +50,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 - **Tabs** (`gt` / `gT`, click, or `gg` / `k` from the first line onto the tab bar, then
   `h` / `l`, `j` back down; the tab is in the URL as `?tab=`): List, Upcoming
   (the tasks not done, sorted by due date; a task ticked there leaves it), Jobs and
-  Calendar (empty for now). Both task lists are the same `TaskList`
+  Calendar (empty, and `hidden` in `TABS` for now: not in the bar, `gt` skips it). Both task lists are the same `TaskList`
   and commands; only the `Layout` differs (`LIST_LAYOUT` in outline.ts, `DATE_LAYOUT` in
   by-date.ts): how lines are built, where `o` and `p` put tasks, what folds under what,
   and whether categories are titles or a prefix before the title ("Work: Report"). On
@@ -68,6 +69,16 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   `hiddenIds`, `foldedIds`, `markerId`, `renamingId`, `draft`, plus callbacks). There is no add box:
   `o` / `O` open a draft row; "#Name" there creates a category that takes the tasks below
   it in that section.
+- **Currently** (`f` on a task, or a subtask's task; `f` on it again stops): the task being
+  worked on shows above the List tab's list as one line, "CURRENTLY:" + its title (never
+  its subtasks), no box, then how long ago it was started and, with a time estimate, how
+  long is left ("finish in 18 min", then "over by 5 min"); the task stays in the list too.
+  Only while it exists and is not done. It is a `header` line of the tasks' `VimStore`:
+  the cursor gets there with `k` from the first line (`j` from the tab bar), it has no
+  number (line 1 is the list's first), `l` / `h` open / close the task's details (the
+  page's `lineTask` maps it to its task), and its other keys go to `currentlyKeys` in
+  `list-commands.ts`: Enter ticks the task and takes it off the line, `dd` only takes it
+  off (each one undo step).
 - **Sections** (`}` / `{`): the cursor jumps to the next / previous category title, skipping
   the tasks: `VimStore` goes to the first line of the next / previous run of lines with the
   same `group` (the tasks without a category are one too). From a task, `{` goes to the
@@ -100,7 +111,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   line (`dd`, `y`, `x`, ...) still take everything in it. Moving the cursor to a folded-away
   line (after `p`, `>>`, a new task) opens the folds over it. `+page.server.ts` reads the
   `folds` cookie so the page renders folded.
-- **Undo** (`u`, and every toast's Undo button): every command records how to reverse
+- **Undo** (`u`, and every toast's Undo button; this is why `dd` deletes without asking): every command records how to reverse
   itself. A store method that is a user command (e.g. `TasksStore.create`, `rename`,
   `setDone`, `nest`, `unnest`, `removeMany`) records its own; commands spanning several
   stores record theirs in `list-commands.ts`. Reverses only use plain methods that record
@@ -129,6 +140,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 | --- | --- |
 | `GET/POST /api/tasks`, `PATCH/DELETE /api/tasks/[id]`, `POST /api/tasks/[id]/restore`, `POST /api/tasks/reorder`, `POST /api/tasks/nest`, `POST /api/tasks/unnest`, `POST /api/tasks/delete` (bulk), `POST /api/tasks/restore` (bulk), `POST /api/tasks/discard` (remove for good: undo of creating) | tasks (nest = tasks become subtasks of another; unnest = the reverse) |
 | `GET/POST /api/categories` (POST takes `after` + `taskIds` to insert and split a section), `PATCH/DELETE /api/categories/[id]` (`?tasks=delete` also trashes its tasks), `POST /api/categories/reorder`, `POST /api/categories/restore` (Undo) | categories |
+| `GET/POST /api/currently` (`{ current: { taskId, startedAt } }`, null = none) | the task being worked on |
 | `GET /api/importance?tz=` | importance report for all open tasks |
 | `GET /api/calendar/connect`, `GET /api/calendar/callback`, `POST /api/calendar/disconnect` | Google OAuth |
 | `GET/POST /api/jobs` (POST: a job of your own), `GET/PATCH /api/jobs/[id]` (GET adds the posting's full text), `POST /api/jobs/delete`, `POST /api/jobs/restore`, `POST /api/jobs/discard` (only jobs you added), `POST /api/jobs/reorder` | jobs |
