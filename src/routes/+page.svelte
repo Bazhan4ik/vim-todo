@@ -6,8 +6,9 @@
 	// cursor (`jobsVim`), with what its commands do in ./job-commands.ts. Importance colors the due dates in the list
 	// (`dueTone`) and its note goes into the details pane as a snippet; the vim cursor through cursorId/selectedIds/renamingId/draft; what each vim command
 	// does to tasks and categories is in ./list-commands.ts; folds (`za`) are kept in vim
-	// and remembered in a cookie (vim/folds.ts). Feature logic lives in
-	// src/lib/features/*.
+	// and remembered in a cookie (vim/folds.ts). The task being worked on (`f`) shows
+	// above the List tab's list as the Currently line, a vim `header` line without a
+	// number. Feature logic lives in src/lib/features/*.
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -17,6 +18,8 @@
 	import { MINUTE } from '#lib/core/time.ts';
 	import Tabs from '#lib/core/ui/Tabs.svelte';
 	import { CategoriesStore } from '#lib/features/categories/categories.store.svelte.ts';
+	import { CurrentlyStore } from '#lib/features/currently/currently.store.svelte.ts';
+	import CurrentlyRow from '#lib/features/currently/ui/CurrentlyRow.svelte';
 	import { READ_ONLY_MESSAGE } from '#lib/features/devices/policy.ts';
 	import DeviceBanner from '#lib/features/devices/ui/DeviceBanner.svelte';
 	import { ImportanceStore } from '#lib/features/importance/importance.store.svelte.ts';
@@ -52,7 +55,7 @@
 	import VimKeys from '#lib/features/vim/ui/VimKeys.svelte';
 	import VimStatus from '#lib/features/vim/ui/VimStatus.svelte';
 	import { jobActions, jobPaste } from './job-commands';
-	import { addSection, listActions, listPaste, renameSection } from './list-commands';
+	import { addSection, currentlyKeys, listActions, listPaste, renameSection } from './list-commands';
 	import Nav from './Nav.svelte';
 	import type { PageProps } from './$types';
 
@@ -64,6 +67,8 @@
 	const categories = new CategoriesStore(data.categories);
 	// svelte-ignore state_referenced_locally
 	const jobs = new JobsStore(data.jobs);
+	// svelte-ignore state_referenced_locally
+	const currently = new CurrentlyStore(data.currently);
 	const importance = new ImportanceStore();
 	// A due date is red when it's late or the task should be started now, amber when time is getting short.
 	function dueTone(task: Task): DueTone | null {
@@ -81,13 +86,15 @@
 		{ id: 'list', label: 'List' },
 		{ id: 'upcoming', label: 'Upcoming' },
 		{ id: 'jobs', label: 'Jobs' },
-		{ id: 'calendar', label: 'Calendar' }
+		// Hidden until it shows something: not in the tab bar, `gt` skips it.
+		{ id: 'calendar', label: 'Calendar', hidden: true }
 	] as const;
 	type Tab = (typeof TABS)[number]['id'];
+	const SHOWN_TABS = TABS.filter((t) => !('hidden' in t && t.hidden));
 
 	// The tab is in the URL (?tab=upcoming) so a reload stays on it.
 	const asked = page.url.searchParams.get('tab');
-	let tab = $state<Tab>(TABS.find((t) => t.id === asked)?.id ?? 'list');
+	let tab = $state<Tab>(SHOWN_TABS.find((t) => t.id === asked)?.id ?? 'list');
 	// The calendar shows no list; the list's layout stays underneath so the cursor keeps its place.
 	const layout = $derived(tab === 'upcoming' ? DATE_LAYOUT : LIST_LAYOUT);
 
@@ -104,15 +111,24 @@
 	}
 
 	function switchTab(delta: 1 | -1) {
-		const index = TABS.findIndex((t) => t.id === tab);
-		setTab(TABS[(index + delta + TABS.length) % TABS.length].id);
+		const index = SHOWN_TABS.findIndex((t) => t.id === tab);
+		setTab(SHOWN_TABS[(index + delta + SHOWN_TABS.length) % SHOWN_TABS.length].id);
 	}
 
 	// The list as sections and lines (see outline.ts). `fullView` has everything, laid out
 	// as the list; `view` is what is on screen in the current tab's layout, minus what is
 	// yanked (`y`, out of view until `p` pastes it) and what is folded.
 	const fullView = $derived(buildView(tasks.tasks, categories.categories));
-	const context = { tasks, categories, view: () => view, fullView: () => fullView, layout: () => layout };
+	const context = { tasks, categories, currently, view: () => view, fullView: () => fullView, layout: () => layout };
+
+	// The Currently line: the task being worked on, above the List tab's list while it is
+	// there and not done. `l` opens its details like a list line's; its other keys are in
+	// ./list-commands.ts.
+	const CURRENTLY_LINE = 'currently';
+	const currentTask = $derived.by(() => {
+		const task = tab === 'list' && currently.taskId ? tasks.get(currently.taskId) : undefined;
+		return task && !task.done ? task : null;
+	});
 
 	// The deriveds below read `vim` and vim's callbacks read them, hence the annotations.
 	// svelte-ignore state_referenced_locally
@@ -127,15 +143,16 @@
 		paste: listPaste(context),
 		undo: () => undo(),
 		readOnly,
-		// `l` on a task or subtask opens its details: the title, then each property.
+		// `l` on a task or subtask (or the Currently line) opens its details: the title,
+		// then each property.
 		details: {
 			canOpen: (id) => detailOwner(id) !== null,
 			lines: (id) => detailLines(detailOwner(id) ?? 'task'),
 			start: (id) => detailStart(detailOwner(id) ?? 'task'),
 			// dd: empty the property under the cursor (the title can't be emptied).
 			clear: (id, line) => {
-				const target = view.lines.find((l) => l.id === id);
-				if (line !== 'title' && target?.taskId) tasks.clearProperty(target.taskId, target.subtaskId, line as PropertyKey);
+				const target = lineTask(id);
+				if (line !== 'title' && target) tasks.clearProperty(target.taskId, target.subtaskId, line as PropertyKey);
 			}
 		},
 		// za: a title folds its tasks, a task its subtasks. Remembered on this device,
@@ -151,28 +168,42 @@
 		},
 		switchTab,
 		idle: () => tab === 'calendar',
+		header: {
+			lines: () => (currentTask ? [CURRENTLY_LINE] : []),
+			run: currentlyKeys(context, readOnly)
+		},
 		// H / L, Ctrl+D / Ctrl+U: the list scrolls with the window.
 		screen: windowScreen
 	});
+	const onCurrently = $derived(!vim.tabsFocused && vim.cursorId === CURRENTLY_LINE);
 
-	/** Whose details a list line opens: a task's, a subtask's, or none (a title). */
+	/** The task (and subtask) a line is: a list line's, or the Currently line's task; null for a title. */
+	function lineTask(id: string): { taskId: string; subtaskId: string | null } | null {
+		if (id === CURRENTLY_LINE) return currentTask ? { taskId: currentTask.id, subtaskId: null } : null;
+		const line = view.lines.find((l) => l.id === id);
+		return line?.taskId ? { taskId: line.taskId, subtaskId: line.subtaskId } : null;
+	}
+
+	/** Whose details a line opens: a task's, a subtask's, or none (a title). */
 	function detailOwner(id: string): 'task' | 'subtask' | null {
-		const kind = view.lines.find((l) => l.id === id)?.kind;
-		return kind === 'task' || kind === 'subtask' ? kind : null;
+		const target = lineTask(id);
+		return target ? (target.subtaskId ? 'subtask' : 'task') : null;
 	}
 
 	// What the details pane shows: the task, and the subtask if it's one of its subtasks.
 	const detail = $derived.by(() => {
-		const line = vim.openedId ? view.lines.find((l) => l.id === vim.openedId) : null;
-		const task = line?.taskId ? tasks.get(line.taskId) : null;
-		return line && task ? { task, subtaskId: line.subtaskId } : null;
+		const target = vim.openedId ? lineTask(vim.openedId) : null;
+		const task = target ? tasks.get(target.taskId) : null;
+		return target && task ? { task, subtaskId: target.subtaskId } : null;
 	});
 
 	const register = $derived(vim.register ? registerFrom(fullView.lines, vim.register) : null);
 	const hiddenIds = $derived(register ? registerLines(fullView.lines, register) : new Set<string>());
 	const view: View = $derived(layout.build(tasks.tasks, categories.categories, hiddenIds, vim.foldedIds));
 	// The blue line: where `p` would put the register.
-	const markerId = $derived(register ? (layout.pastePlan(view, register, vim.cursorId)?.markerId ?? null) : null);
+	const markerId = $derived(
+		register && !onCurrently ? (layout.pastePlan(view, register, vim.cursorId)?.markerId ?? null) : null
+	);
 	const selectedIds = $derived(new Set(vim.selectedIds));
 
 	// The Jobs tab: its own lines and cursor, the same keys (see ./job-commands.ts).
@@ -240,6 +271,7 @@
 			if (document.visibilityState !== 'visible') return;
 			tasks.reload().catch(() => {});
 			jobs.reload().catch(() => {});
+			currently.reload().catch(() => {});
 			importance.refresh();
 		};
 		document.addEventListener('visibilitychange', onVisible);
@@ -260,7 +292,7 @@
 <!-- In place of the layout's header: the tabs, then the nav. -->
 <header class="top">
 	<Tabs
-		tabs={TABS}
+		tabs={SHOWN_TABS}
 		active={tab}
 		onselect={setTab}
 		focused={active.tabsFocused}
@@ -322,6 +354,18 @@
 	<!-- With a task's details open (`l`), the page splits: the list on the left, the details on the right. -->
 	<div class="split" class:open={detail}>
 		<div class="list-pane">
+			{#if currentTask}
+				<!-- Only the task's own line, never its subtasks. -->
+				<CurrentlyRow
+					lineId={CURRENTLY_LINE}
+					title={currentTask.title}
+					startedAt={currently.current?.startedAt ?? null}
+					estimate={currentTask.properties.estimate}
+					now={clock.now}
+					cursor={onCurrently}
+					onpick={() => vim.pick(CURRENTLY_LINE)}
+				/>
+			{/if}
 			<TaskList
 				sections={view.sections}
 				store={tasks}

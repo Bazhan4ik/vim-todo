@@ -8,7 +8,7 @@
 // is passed along with the command; only the moves use it (see `VimStore.run`).
 
 /** Commands that change tasks; implemented by the page, see `VimOptions.actions`. */
-export const ACTION_COMMANDS = ['indent', 'outdent', 'delete', 'toggle'] as const;
+export const ACTION_COMMANDS = ['indent', 'outdent', 'delete', 'toggle', 'focus'] as const;
 export type ActionCommand = (typeof ACTION_COMMANDS)[number];
 
 export type Command =
@@ -81,6 +81,8 @@ export const KEYMAP: Record<string, Command> = {
 	'<<': 'outdent',
 	dd: 'delete',
 	'<Enter>': 'toggle',
+	// "Focus": the task you are working on now (the Currently line above the list).
+	f: 'focus',
 	y: 'yank',
 	p: 'paste',
 	u: 'undo',

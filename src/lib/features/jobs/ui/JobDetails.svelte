@@ -256,11 +256,6 @@
 			</li>
 		{/each}
 	</ul>
-
-	<p class="hint">
-		<kbd>j</kbd> <kbd>k</kbd> move · <kbd>i</kbd> edit (<kbd>Enter</kbd> opens a link) · <kbd>dd</kbd> clear ·
-		<kbd>h</kbd> back to the list
-	</p>
 </aside>
 
 <style>
@@ -336,16 +331,5 @@
 	}
 	a:hover {
 		text-decoration-color: var(--text-2);
-	}
-	.hint {
-		margin-top: 18px;
-		padding: 0 12px;
-		font-size: 12px;
-		color: var(--text-3);
-	}
-	kbd {
-		font: inherit;
-		font-weight: 600;
-		color: var(--text-2);
 	}
 </style>

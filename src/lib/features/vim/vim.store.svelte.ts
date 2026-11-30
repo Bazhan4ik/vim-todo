@@ -13,6 +13,9 @@
 // A count before a move repeats it (`5j`), and before `G` / `gg` goes to that line
 // (`12G`); `numbers` are the line numbers to show for that, relative to the cursor.
 // The page scrolls to keep the cursor on screen (`reveal`), and `zz` centers it.
+// The page can put `header` lines above the list (e.g. the task being worked on): the
+// cursor moves onto them like onto any line, but they have no number and their keys are
+// the page's.
 //
 // On a device that can only view (`readOnly`), the keys that would change something do
 // nothing; moving, folding, the details pane and the tabs still work.
@@ -38,6 +41,32 @@ import {
 import { CHANGING_COMMANDS, REGISTER_TIMEOUT_MS, SCROLL_MARGIN_PX, type ActionCommand, type Command } from './keymap';
 
 const SCREEN_EDGES = { 'screen-top': 'top', 'screen-middle': 'middle', 'screen-bottom': 'bottom' } as const;
+
+/**
+ * The keys that work on a header line as on any line (moves, `l` / `h` for its details,
+ * `u`); the others go to `HeaderOptions.run`.
+ */
+const HEADER_SHARED: ReadonlySet<Command> = new Set<Command>([
+	'down',
+	'up',
+	'next-section',
+	'previous-section',
+	'bottom',
+	'screen-top',
+	'screen-middle',
+	'screen-bottom',
+	'half-page-down',
+	'half-page-up',
+	'center',
+	'to-tabs',
+	'left',
+	'right',
+	'undo',
+	'cancel'
+]);
+
+/** The group of the header lines, for `}` / `{` (no list line's group). */
+const HEADER_GROUP = '\0header';
 
 /**
  * Runs a command on `ids`, the lines it applies to in list order: the selected lines in
@@ -81,6 +110,8 @@ export interface VimOptions {
 	switchTab?: (delta: 1 | -1) => void;
 	/** While true (a tab without a list), the cursor stays on the tab bar. */
 	idle?: () => boolean;
+	/** Lines above the list that aren't part of it. */
+	header?: HeaderOptions;
 	/**
 	 * Where lines are on screen, to keep the cursor there (`reveal`), for `H` / `L`,
 	 * Ctrl+D / Ctrl+U and `zz`. Without it they do nothing.
@@ -119,6 +150,20 @@ export interface FoldOptions {
 	onchange?: (ids: string[]) => void;
 }
 
+/**
+ * Lines above the list, e.g. the task being worked on. The cursor moves onto them with
+ * `j` / `k`, `{`, `H`... like onto any line, and `l` opens their details if
+ * `DetailsOptions.canOpen` says so, but they have no number (line 1 is the list's first
+ * line, for `12G`), select mode and `}` / `{` treat them as a group of their own, and
+ * every other key on them (Enter, `dd`, ...) goes to `run`.
+ */
+export interface HeaderOptions {
+	/** Their ids, in display order (none while there is nothing to show). */
+	lines: () => string[];
+	/** A key on header line `id`: e.g. Enter (toggle), `dd` (delete). */
+	run: (id: string, command: Command) => void;
+}
+
 export interface DetailsOptions {
 	/** Whether list line `id` has details, i.e. `l` on it opens them. */
 	canOpen: (id: string) => boolean;
@@ -141,15 +186,15 @@ export class VimStore {
 	/** Where select mode started; null outside select mode. */
 	#anchor = $state<Cursor | null>(null);
 
-	/** The line the cursor is on (null when the list is empty). */
-	cursorId = $derived.by(() => resolve(this.#options.lines(), this.#cursor));
+	/** The line the cursor is on (null when the list is empty), maybe a header line. */
+	cursorId = $derived.by(() => resolve(this.#lines(), this.#cursor));
 	/** Each list line's number to show (see `lineNumbers`): lines away from the cursor. */
 	numbers = $derived.by(() => lineNumbers(this.#options.lines(), this.tabsFocused ? null : this.cursorId));
 	selecting = $derived(this.#anchor !== null);
 	/** The selected lines in list order, from the anchor to the cursor; empty outside select mode. */
 	selectedIds = $derived.by(() => {
 		if (!this.#anchor) return [];
-		const lines = this.#options.lines();
+		const lines = this.#lines();
 		return span(lines, resolve(lines, this.#anchor), this.cursorId);
 	});
 	/**
@@ -212,6 +257,9 @@ export class VimStore {
 		}
 		if (this.tabsFocused) return this.#runOnTabs(command, count);
 		if (this.openedId) return this.#runInDetails(command, count);
+		if (this.cursorId && !HEADER_SHARED.has(command) && this.#headerLines().includes(this.cursorId)) {
+			return this.#options.header!.run(this.cursorId, command);
+		}
 		if (this.#options.readOnly && CHANGING_COMMANDS.has(command)) return this.#options.readOnly();
 		switch (command) {
 			case 'right':
@@ -288,7 +336,7 @@ export class VimStore {
 	pick(id: string) {
 		this.#onTabs = false;
 		this.#reveal(id);
-		this.#cursor = place(this.#options.lines(), id);
+		this.#cursor = place(this.#lines(), id);
 		if (!this.openedId) return;
 		if (this.#options.details?.canOpen(id)) this.#openDetails(id);
 		else this.closeDetails();
@@ -421,10 +469,17 @@ export class VimStore {
 				this.#onTabs = true;
 				this.#options.switchTab?.(command === 'right' ? 1 : -1);
 				return;
-			case 'down':
-				// The tab bar is line 0: `j` goes to line 1, `3j` to line 3.
+			case 'down': {
+				// The tab bar is line 0: `j` goes to the first line (a header line if there
+				// is one, else line 1), `3j` to line 3.
 				if (this.#options.idle?.()) return;
-				return this.#toLine(count ?? 1);
+				if (count !== undefined) return this.#toLine(count);
+				const lines = this.#lines();
+				if (!lines.length) return;
+				this.#onTabs = false;
+				this.#cursor = place(lines, lines[0]);
+				return;
+			}
 			case 'to-tabs': // only with a count, see `run`
 			case 'bottom':
 				if (this.#options.idle?.()) return;
@@ -452,12 +507,12 @@ export class VimStore {
 	}
 
 	#atTop(): boolean {
-		const lines = this.#options.lines();
+		const lines = this.#lines();
 		return lines.length === 0 || this.cursorId === lines[0];
 	}
 
 	#startSelecting() {
-		if (this.cursorId) this.#anchor = place(this.#options.lines(), this.cursorId);
+		if (this.cursorId) this.#anchor = place(this.#lines(), this.cursorId);
 	}
 
 	#open(side: 'above' | 'below') {
@@ -522,7 +577,7 @@ export class VimStore {
 			this.#setFolds([id], how === 'toggle' ? !this.foldedIds.has(id) : how === 'close');
 		}
 		// The cursor's line may have folded away: it goes to the line it is under.
-		const lines = this.#options.lines();
+		const lines = this.#lines();
 		let at: string | null = cursorId;
 		while (at && !lines.includes(at)) at = folds.parent(at);
 		if (at) this.#cursor = place(lines, at);
@@ -557,23 +612,26 @@ export class VimStore {
 	 * stays in its group, so they go to its last / first line.
 	 */
 	#jump(delta: 1 | -1) {
-		this.#cursor = jump(this.#movableLines(), this.#cursor, this.#options.group ?? (() => ''), delta);
+		const header = this.#headerLines();
+		const group = this.#options.group ?? (() => '');
+		this.#cursor = jump(this.#movableLines(), this.#cursor, (id) => (header.includes(id) ? HEADER_GROUP : group(id)), delta);
 	}
 
 	/**
-	 * `12G` / `12gg`: to line 12 (from 1; past the end, the last line). In select mode a
-	 * line outside the group stops at the group's nearest end.
+	 * `12G` / `12gg`: to line 12 of the list (from 1, header lines not counted; past the
+	 * end, the last line). In select mode a line outside the group stops at the group's
+	 * nearest end.
 	 */
 	#toLine(n: number) {
 		const lines = this.#options.lines();
-		const movable = this.#movableLines();
+		const movable = this.#movableLines().filter((id) => lines.includes(id));
 		if (!movable.length) return;
 		let id = lines[Math.max(0, Math.min(n, lines.length) - 1)];
 		if (!movable.includes(id)) {
 			id = lines.indexOf(id) < lines.indexOf(movable[0]) ? movable[0] : movable[movable.length - 1];
 		}
 		this.#onTabs = false;
-		this.#cursor = place(lines, id);
+		this.#cursor = place(this.#lines(), id);
 	}
 
 	/** `G`: to the last line (in select mode, of the group). */
@@ -595,7 +653,7 @@ export class VimStore {
 		const box = screen.box(id);
 		this.#keepScroll = box !== null && wholly(box, screen.height());
 		this.#onTabs = false;
-		this.#cursor = place(this.#options.lines(), id);
+		this.#cursor = place(this.#lines(), id);
 	}
 
 	/**
@@ -620,14 +678,28 @@ export class VimStore {
 		if (box) screen!.scrollBy(centerBy(box, screen!.height()));
 	}
 
-	/** All lines, or in select mode just those in the anchor's group. */
-	#movableLines(): string[] {
+	/** The header lines, then the list's. */
+	#lines(): string[] {
+		const header = this.#headerLines();
 		const lines = this.#options.lines();
-		const group = this.#options.group;
+		return header.length ? [...header, ...lines] : lines;
+	}
+
+	#headerLines(): string[] {
+		return this.#options.header?.lines() ?? [];
+	}
+
+	/**
+	 * All lines, or in select mode just those of the list in the anchor's group (select
+	 * mode never starts on a header line, see `HeaderOptions`).
+	 */
+	#movableLines(): string[] {
+		const lines = this.#lines();
 		const anchorId = this.#anchor && resolve(lines, this.#anchor);
-		if (!group || !anchorId) return lines;
+		if (!anchorId) return lines;
+		const group = this.#options.group ?? (() => '');
 		const key = group(anchorId);
-		return lines.filter((id) => group(id) === key);
+		return this.#options.lines().filter((id) => group(id) === key);
 	}
 
 	/**
