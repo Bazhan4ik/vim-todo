@@ -66,3 +66,8 @@ export function eventBlocks(day: Day, events: readonly DayEvent[]): Block[] {
 	closeRun();
 	return blocks;
 }
+
+/** The events that take some of the time [from, to) (ms); one ending at `from` doesn't. */
+export function eventsBetween<E extends DayEvent>(events: readonly E[], from: number, to: number): E[] {
+	return events.filter((e) => Date.parse(e.start) < to && Date.parse(e.end) > from);
+}

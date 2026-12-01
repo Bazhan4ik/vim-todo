@@ -16,14 +16,16 @@
 	import { Clock } from '#lib/core/clock.svelte.ts';
 	import { notify } from '#lib/core/notify.svelte.ts';
 	import { clearUndo, undo } from '#lib/core/undo.svelte.ts';
-	import { MINUTE } from '#lib/core/time.ts';
+	import { DAY, MINUTE } from '#lib/core/time.ts';
 	import Tabs from '#lib/core/ui/Tabs.svelte';
 	import { CategoriesStore } from '#lib/features/categories/categories.store.svelte.ts';
 	import { CurrentlyStore } from '#lib/features/currently/currently.store.svelte.ts';
 	import CurrentlyRow from '#lib/features/currently/ui/CurrentlyRow.svelte';
-	import { eventBlocks } from '#lib/features/day/blocks.ts';
+	import { eventBlocks, eventsBetween } from '#lib/features/day/blocks.ts';
 	import { dateIn, dayGrid, slotAt } from '#lib/features/day/grid.ts';
+	import { UPCOMING_DAYS, upcomingEvents } from '#lib/features/day/next.ts';
 	import DayPane from '#lib/features/day/ui/DayPane.svelte';
+	import UpcomingEvents from '#lib/features/day/ui/UpcomingEvents.svelte';
 	import { READ_ONLY_MESSAGE } from '#lib/features/devices/policy.ts';
 	import { EventsStore } from '#lib/features/events/events.store.svelte.ts';
 	import DeviceBanner from '#lib/features/devices/ui/DeviceBanner.svelte';
@@ -182,7 +184,13 @@
 		leftPane: {
 			lines: () => day.slots.map((s) => s.id),
 			start: () => slotAt(day, clock.now ?? Date.now())?.id ?? null,
-			screen: elementScreen(() => document.querySelector<HTMLElement>('[data-day-scroller]'))
+			screen: elementScreen(() => document.querySelector<HTMLElement>('[data-day-scroller]')),
+			// dd: the events taking some of those slots' time go (undoable).
+			delete: (ids) => {
+				const span = slotsSpan(ids);
+				const hit = span ? eventsBetween(events.events, span.start, span.end) : [];
+				if (hit.length) events.removeMany(hit.map((e) => e.id));
+			}
 		},
 		// H / L, Ctrl+D / Ctrl+U: the list scrolls with the window.
 		screen: windowScreen
@@ -193,19 +201,27 @@
 	const today = $derived(dateIn(clock.now ?? Date.now(), clock.tz));
 	const day = $derived(dayGrid(today, clock.tz));
 	const blocks = $derived(eventBlocks(day, events.events));
-	// Once the clock knows the timezone, and again when the day changes.
+	// The events loaded are today's and the next UPCOMING_DAYS', for the ones coming up:
+	// once the clock knows the timezone, and again when the day changes.
 	const clockStarted = $derived(clock.now !== null);
 	$effect(() => {
-		if (clockStarted) events.load(day.start, day.end).catch(() => {});
+		if (clockStarted) events.load(day.start, day.end + UPCOMING_DAYS * DAY).catch(() => {});
 	});
+	// Listed left of the list while the day pane is closed.
+	const upcoming = $derived(clock.now === null ? [] : upcomingEvents(events.events, clock.now));
+
+	/** The time some day-pane slots cover, from the first's start to the last's end (ms). */
+	function slotsSpan(ids: readonly string[]): { start: number; end: number } | null {
+		const slots = day.slots.filter((s) => ids.includes(s.id));
+		return slots.length ? { start: slots[0].start, end: slots[slots.length - 1].end } : null;
+	}
 
 	/** `i` in the day pane, then Enter: an event over the slots typed on. */
 	async function saveEvent(title: string): Promise<string | null> {
-		const slots = day.slots.filter((s) => vim.leftDraft?.includes(s.id));
-		if (!slots.length) return null;
-		const start = new Date(slots[0].start).toISOString();
-		const end = new Date(slots[slots.length - 1].end).toISOString();
-		return (await events.create({ title, start, end }))?.id ?? null;
+		const span = vim.leftDraft ? slotsSpan(vim.leftDraft) : null;
+		if (!span) return null;
+		const event = await events.create({ title, start: new Date(span.start).toISOString(), end: new Date(span.end).toISOString() });
+		return event?.id ?? null;
 	}
 
 	/** The task (and subtask) a line is: a list line's, or the Currently line's task; null for a title. */
@@ -411,6 +427,11 @@
 		<div class="list-pane">
 			{@render top()}
 			<div class="list-body">
+				{#if !vim.leftOpen && upcoming.length && clock.now !== null}
+					<div class="upcoming">
+						<UpcomingEvents events={upcoming} now={clock.now} />
+					</div>
+				{/if}
 				{#if currentTask}
 					<!-- Only the task's own line, never its subtasks. -->
 					<CurrentlyRow
@@ -498,6 +519,30 @@
 	/* The page (header included) widens to fit both. */
 	:global(.page:has(.split.open, .split.day)) {
 		max-width: 1240px;
+	}
+	/* The events coming up: at the left edge of the screen (nothing around it is
+	   positioned, so `left` is from the page's edge), level with the list's first line (it
+	   stays where it would be, at the top of .list-body; the margin lines its text up with
+	   a task's), as wide as the room left of the list (less its line numbers). Hidden where
+	   there is too little room; with the details open, the list is further left. */
+	.upcoming {
+		position: absolute;
+		left: 24px;
+		width: calc((100vw - 720px) / 2 - 72px);
+		margin-top: 11px;
+	}
+	.split.open .upcoming {
+		width: calc((100vw - 1200px) / 2 - 72px);
+	}
+	@media (max-width: 1144px) {
+		.upcoming {
+			display: none;
+		}
+	}
+	@media (max-width: 1624px) {
+		.split.open .upcoming {
+			display: none;
+		}
 	}
 	/* As tall as the window; the day scrolls inside it (see DayPane). */
 	.day-pane {

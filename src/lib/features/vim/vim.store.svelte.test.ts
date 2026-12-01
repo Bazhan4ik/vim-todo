@@ -879,6 +879,22 @@ describe('the pane on the left', () => {
 		expect(vim.leftDraft).toBeNull();
 	});
 
+	it('deletes what is on the selection, or the cursor’s line, with dd', () => {
+		const deleted: string[][] = [];
+		const vim = new VimStore({
+			lines: () => ['a'],
+			leftPane: { lines: () => ['s0', 's1', 's2'], delete: (ids) => void deleted.push(ids) }
+		});
+		vim.run('left');
+		vim.run('delete');
+		vim.run('select');
+		vim.run('down', 2);
+		vim.run('delete');
+		expect(deleted).toEqual([['s0'], ['s0', 's1', 's2']]);
+		expect(vim.leftSelecting).toBe(false);
+		expect(vim.leftOpen).toBe(true);
+	});
+
 	it('doesn’t start one on a device that can only view', () => {
 		let refused = 0;
 		const vim = new VimStore({ lines: () => ['a'], leftPane: { lines: () => ['s0'] }, readOnly: () => void refused++ });
@@ -893,7 +909,7 @@ describe('the pane on the left', () => {
 		const vim = new VimStore({ lines: () => ['a', 'b'], leftPane: { lines: () => ['s0', 's1'] }, undo: () => void undone++ });
 		vim.run('left');
 		vim.run('undo');
-		vim.run('delete');
+		vim.run('paste');
 		vim.run('open-below');
 		vim.run('left');
 		expect(undone).toBe(1);

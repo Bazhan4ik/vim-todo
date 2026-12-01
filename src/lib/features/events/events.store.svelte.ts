@@ -55,15 +55,11 @@ export class EventsStore {
 		notifyUndoable(`Deleted ${what}.`, `deleted ${what}`, () => this.restoreMany([...gone]));
 	}
 
-	/** Takes events out of the trash; records nothing. */
+	/** Takes events out of the trash; records nothing. Throws if that failed (Undo says so). */
 	async restoreMany(ids: string[]) {
-		try {
-			const restored = await api.post<CalendarEvent[]>('/api/events/restore', { ids });
-			const others = this.events.filter((e) => !ids.includes(e.id));
-			this.events = [...others, ...restored].sort((a, b) => a.start.localeCompare(b.start));
-		} catch (err) {
-			notifyError(err);
-		}
+		const restored = await api.post<CalendarEvent[]>('/api/events/restore', { ids });
+		const others = this.events.filter((e) => !ids.includes(e.id));
+		this.events = [...others, ...restored].sort((a, b) => a.start.localeCompare(b.start));
 	}
 
 	/** Removes an event for good; records nothing. */

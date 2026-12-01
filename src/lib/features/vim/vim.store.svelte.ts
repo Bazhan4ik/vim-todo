@@ -174,7 +174,7 @@ export interface HeaderOptions {
  * line (with a count, to that line), `H` / `M` / `L` to the highest / middle / lowest
  * line in view and `zz` centres the cursor (with `screen`); `v` selects lines from where
  * it was pressed to the cursor (Esc stops), `i` starts a new item over the selection or
- * the cursor's line (`leftDraft`), `u` undoes.
+ * the cursor's line (`leftDraft`), `dd` deletes what is there (`delete`), `u` undoes.
  */
 export interface LeftPaneOptions {
 	/** Its lines, in display order. */
@@ -183,6 +183,8 @@ export interface LeftPaneOptions {
 	start?: () => string | null;
 	/** Where its lines are in its own scrolling area; it opens with the cursor centred. */
 	screen?: Screen;
+	/** `dd`: delete what is on `ids` (the selection, or the cursor's line), in order. */
+	delete?: (ids: string[]) => unknown;
 }
 
 export interface DetailsOptions {
@@ -553,11 +555,14 @@ export class VimStore {
 			case 'cancel':
 				this.#leftAnchor = null;
 				return;
-			case 'edit': {
+			case 'edit':
+			case 'delete': {
 				if (this.#options.readOnly) return this.#options.readOnly();
 				const ids = this.leftSelecting ? this.leftSelectedIds : this.leftCursorId ? [this.leftCursorId] : [];
 				this.#leftAnchor = null;
-				if (ids.length) this.leftDraft = ids;
+				if (!ids.length) return;
+				if (command === 'edit') this.leftDraft = ids;
+				else pane.delete?.(ids);
 				return;
 			}
 			case 'undo':

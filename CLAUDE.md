@@ -32,8 +32,8 @@ open its folder; to remove one, delete the folder and the few lines that referen
 | Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (keys and sequences like `>>` → command; add shortcuts here), `cursor.ts` (pure cursor movement and ranges), `vim.store.svelte.ts` (where the cursor is: the list, the details pane or the tab bar; select mode, register, folds, renaming, draft), `folds.ts` (folds remembered per device in a cookie), `screen.ts` (where lines are on screen, by their `data-line`: keeping the cursor in view, Ctrl+D / Ctrl+U, `zz`), `ui/VimKeys.svelte` (window key listener), `ui/VimStatus.svelte` (select / yanked badge) |
 | Job positions (the Jobs tab) | `features/jobs/` | `types.ts` (the job shape, `readJob`: reads searcher documents leniently, `sortJobs`, zod for what the app writes), `jobs.repo.server.ts` (only writes your fields, see docs/job-schema.md), `jobs.store.svelte.ts` (browser state, optimistic, undo), `view.ts` (pure: jobs as lines + subtasks, and what each vim command does to them), `format.ts` (pure: pay, deadline, the details pane's lines), `ui/` (`JobList`, `JobRow`, `JobDetails`; they reuse the task list's `DraftRow`, `RenameInput`, tag chips and detail editors) |
 | The task being worked on (Currently) | `features/currently/` | `types.ts` (`{ taskId, startedAt }`), `currently.server.ts` (kept as one setting), `currently.store.svelte.ts` (browser state; `start` / `stop` undoable, `replace` plain), `format.ts` (pure: "started 32 min ago", "finish in 18 min"), `ui/CurrentlyRow.svelte` (the line above the list) |
-| The day pane (today's timetable) | `features/day/` | `grid.ts` (pure: a day in the user's timezone as `SLOT_MINUTES` slots of real time, right on daylight-saving days; `slotAt`, `minutesIn`), `blocks.ts` (pure: events as blocks on that grid, overlapping ones side by side), `ui/DayPane.svelte` (hour lines, events, the cursor or selection, the current-time line, a new event's title: `ui/EventDraft.svelte`). Knows events only as `{ id, title, start, end }` |
-| Events (shown in the day pane) | `features/events/` | `types.ts` (an event is two instants, `start` / `end`, unlike a due date; zod), `events.repo.server.ts` (collection `events`), `events.store.svelte.ts` (the events of the span on screen: `load(from, to)`; `create` undoable) |
+| The day pane (today's timetable) | `features/day/` | `grid.ts` (pure: a day in the user's timezone as `SLOT_MINUTES` slots of real time, right on daylight-saving days; `slotAt`, `minutesIn`), `blocks.ts` (pure: events as blocks on that grid, overlapping ones side by side; `eventsBetween`), `next.ts` (pure: the events coming up, "in 25 min"), `ui/UpcomingEvents.svelte`, `ui/DayPane.svelte` (hour lines, events, the cursor or selection, the current-time line, a new event's title: `ui/EventDraft.svelte`). Knows events only as `{ id, title, start, end }` |
+| Events (shown in the day pane) | `features/events/` | `types.ts` (an event is two instants, `start` / `end`, unlike a due date; zod), `events.repo.server.ts` (collection `events`), `events.store.svelte.ts` (the events of the span loaded: `load(from, to)`; `create` and `removeMany` undoable; deleted events go to a trash, purged after 30 days) |
 | Trusted devices (everyone else can only view) | `features/devices/` | `policy.ts` (the read-only message, /trust attempts), `trust.server.ts` (cookie: an HMAC of `TRUST_KEY`), `guard.server.ts` (`guard(event)`: 403 unless trusted), `ui/` |
 
 Shared infrastructure is in `src/lib/core/`: `db.server.ts` (the one Mongo connection,
@@ -42,7 +42,7 @@ Shared infrastructure is in `src/lib/core/`: `db.server.ts` (the one Mongo conne
 helpers, pure), `notify.svelte.ts` + `ui/Toasts.svelte`, `ui/Tabs.svelte` (a tab bar), `confirm.svelte.ts` + `ui/ConfirmDialog.svelte`
 (`await confirm({...})` → boolean; both rendered once in the root layout), `undo.svelte.ts`
 (the last 10 reversible steps: `remember(label, reverse)`, `notifyUndoable`, `undo()`),
-`clock.svelte.ts`, `ui/LineNumber.svelte` (a number in a list's left gutter).
+`clock.svelte.ts` (ticks as each minute begins), `ui/LineNumber.svelte` (a number in a list's left gutter).
 
 Design tokens and the shared classes (`.field`, `.button`, `.check`, `.label`, `.muted`) are
 in `src/app.css`. Environment variables are declared in `src/env.ts`.
@@ -128,9 +128,12 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   scrolls itself, `elementScreen` in vim/screen.ts). In it: `j` / `k` (with a count),
   `gg` / `G` (with a count: that slot), `H` / `M` / `L`, `zz`, `v` (select slots, Esc
   stops), `i` (a new event over the selection or the cursor's slot: type its title, Enter
-  saves it, `saveEvent` in +page.svelte), `u`. The page loads the day's events
-  (`events.load`) when the clock starts and when the day changes. Clicking a list line
-  closes it.
+  saves it, `saveEvent` in +page.svelte), `dd` (the events taking some of that time go to
+  the trash), `u`. The page loads today's events and the next `UPCOMING_DAYS`' (next.ts)
+  when the clock starts and when the day changes. Clicking a list line closes it. While
+  it is closed, the next `UPCOMING_SHOWN` events are listed small at the left edge of the
+  screen, level with the list's first line ("Standup: in 25 min"; `.upcoming`, only where
+  there is room).
 - **Details pane** (`l` on a task or subtask, `h` back): `+page.svelte` splits into the list and
   `TaskDetails` (title, then each property). `VimStore`'s `details` option says which
   lines can open, what lines the pane has (`detailLines`) and what `dd` does there
@@ -155,7 +158,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 | `GET/POST /api/tasks`, `PATCH/DELETE /api/tasks/[id]`, `POST /api/tasks/[id]/restore`, `POST /api/tasks/reorder`, `POST /api/tasks/nest`, `POST /api/tasks/unnest`, `POST /api/tasks/delete` (bulk), `POST /api/tasks/restore` (bulk), `POST /api/tasks/discard` (remove for good: undo of creating) | tasks (nest = tasks become subtasks of another; unnest = the reverse) |
 | `GET/POST /api/categories` (POST takes `after` + `taskIds` to insert and split a section), `PATCH/DELETE /api/categories/[id]` (`?tasks=delete` also trashes its tasks), `POST /api/categories/reorder`, `POST /api/categories/restore` (Undo) | categories |
 | `GET/POST /api/currently` (`{ current: { taskId, startedAt } }`, null = none) | the task being worked on |
-| `GET /api/events?from=&to=` (ISO; the events overlapping that span), `POST /api/events` (`{ title, start, end }`), `DELETE /api/events/[id]` (for good: undo of creating) | events |
+| `GET /api/events?from=&to=` (ISO; the events overlapping that span), `POST /api/events` (`{ title, start, end }`), `POST /api/events/delete` (to the trash), `POST /api/events/restore` (Undo), `DELETE /api/events/[id]` (for good: undo of creating) | events |
 | `GET /api/importance?tz=` | importance report for all open tasks |
 | `GET /api/calendar/connect`, `GET /api/calendar/callback`, `POST /api/calendar/disconnect` | Google OAuth |
 | `GET/POST /api/jobs` (POST: a job of your own), `GET/PATCH /api/jobs/[id]` (GET adds the posting's full text), `POST /api/jobs/delete`, `POST /api/jobs/restore`, `POST /api/jobs/discard` (only jobs you added), `POST /api/jobs/reorder` | jobs |
