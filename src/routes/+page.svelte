@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The main page. This file is the composition point: it creates the stores and wires
 	// features together. Tabs (`gt` / `gT`): the list, the tasks by due date (Upcoming),
-	// the job positions (Jobs) and a calendar (empty for now); the two task lists differ
+	// the job positions (Jobs), Markdown notes (Notes, `notesVim`) and a calendar (empty for now); the two task lists differ
 	// only in their layout (see `Layout` in outline.ts). Jobs have their own list and vim
 	// cursor (`jobsVim`), with what its commands do in ./job-commands.ts. Importance colors the due dates in the list
 	// (`dueTone`) and its note goes into the details pane as a snippet; the vim cursor through cursorId/selectedIds/renamingId/draft; what each vim command
@@ -42,6 +42,10 @@
 		registerLines as jobRegisterLines,
 		type JobView
 	} from '#lib/features/jobs/view.ts';
+	import { NOTE_LINES } from '#lib/features/notes/format.ts';
+	import { NotesStore } from '#lib/features/notes/notes.store.svelte.ts';
+	import NoteEditor from '#lib/features/notes/ui/NoteEditor.svelte';
+	import NoteList from '#lib/features/notes/ui/NoteList.svelte';
 	import { DATE_LAYOUT } from '#lib/features/tasks/by-date.ts';
 	import {
 		buildView,
@@ -75,6 +79,8 @@
 	// svelte-ignore state_referenced_locally
 	const jobs = new JobsStore(data.jobs);
 	// svelte-ignore state_referenced_locally
+	const notes = new NotesStore(data.notes);
+	// svelte-ignore state_referenced_locally
 	const currently = new CurrentlyStore(data.currently);
 	const events = new EventsStore();
 	const importance = new ImportanceStore();
@@ -94,6 +100,7 @@
 		{ id: 'list', label: 'List' },
 		{ id: 'upcoming', label: 'Upcoming' },
 		{ id: 'jobs', label: 'Jobs' },
+		{ id: 'notes', label: 'Notes' },
 		// Hidden until it shows something: not in the tab bar, `gt` skips it.
 		{ id: 'calendar', label: 'Calendar', hidden: true }
 	] as const;
@@ -111,6 +118,7 @@
 		const onTabs = active.tabsFocused;
 		vim.resetModes();
 		jobsVim.resetModes();
+		notesVim.resetModes();
 		tab = next;
 		// Tasks and jobs have a cursor each: it stays on the tab bar if it was there, or in the list.
 		if (onTabs && !active.tabsFocused) active.run('to-tabs');
@@ -293,8 +301,29 @@
 	const jobSelected = $derived(new Set(jobsVim.selectedIds));
 	const jobDetail = $derived(jobsVim.openedId ? (jobs.get(jobsVim.openedId) ?? null) : null);
 
-	/** The cursor the keys drive: the jobs' on the Jobs tab, the tasks' everywhere else. */
-	const active: VimStore = $derived(tab === 'jobs' ? jobsVim : vim);
+	// The Notes tab: a note per line, newest first. `o` / `O` start a new one (a "# Title"
+	// draft at the top), `dd` sends notes to the trash, `l` opens the note's editor on the
+	// right (`h` closes it).
+	// svelte-ignore state_referenced_locally
+	const notesVim: VimStore = new VimStore({
+		lines: (): string[] => notes.notes.map((n) => n.id),
+		actions: { delete: (ids) => notes.removeMany(ids) },
+		undo: () => undo(),
+		readOnly,
+		// The editor: the title, then the content. dd on the content empties it.
+		details: {
+			canOpen: (id) => !!notes.get(id),
+			lines: () => [...NOTE_LINES],
+			clear: (id, line) => (line === 'content' ? notes.clearContent(id) : undefined)
+		},
+		switchTab,
+		screen: windowScreen
+	});
+	const notesSelected = $derived(new Set(notesVim.selectedIds));
+	const noteDetail = $derived(notesVim.openedId ? (notes.get(notesVim.openedId) ?? null) : null);
+
+	/** The cursor the keys drive: the jobs' on the Jobs tab, the notes' on Notes, the tasks' everywhere else. */
+	const active: VimStore = $derived(tab === 'jobs' ? jobsVim : tab === 'notes' ? notesVim : vim);
 	const draft = $derived(vim.draft ? layout.draftSlot(view, vim.draft.anchorId, vim.draft.side) : null);
 
 	// Recompute importance whenever something that affects deadlines changes.
@@ -318,6 +347,7 @@
 			if (document.visibilityState !== 'visible') return;
 			tasks.reload().catch(() => {});
 			jobs.reload().catch(() => {});
+			notes.reload().catch(() => {});
 			currently.reload().catch(() => {});
 			events.reload().catch(() => {});
 			importance.refresh();
@@ -356,6 +386,46 @@
 {#if tab === 'calendar'}
 	<!-- The calendar: empty for now. -->
 	{@render top()}
+{:else if tab === 'notes'}
+	<!-- Markdown notes, as a list of their titles; with one open (`l`), its editor on the right. -->
+	<div class="split" class:open={noteDetail}>
+		<div class="list-pane">
+			{@render top()}
+			<div class="list-body">
+				<NoteList
+					notes={notes.notes}
+					store={notes}
+					cursorId={notesVim.tabsFocused ? null : notesVim.cursorId}
+					lineNumber={(id) => notesVim.numbers.get(id)}
+					selectedIds={notesSelected}
+					draft={!!notesVim.draft}
+					onpick={(id) => notesVim.pick(id)}
+					ondraftdone={(id) => notesVim.stopDraft(id)}
+				>
+					{#snippet empty()}
+						<p class="empty">No notes yet. Press <kbd>o</kbd> to start one.</p>
+					{/snippet}
+				</NoteList>
+			</div>
+		</div>
+		{#if noteDetail}
+			<div class="detail-pane">
+				<!-- One editor per note, so text being typed never lands in another. -->
+				{#key noteDetail.id}
+					<NoteEditor
+						note={noteDetail}
+						store={notes}
+						readOnly={!!readOnly}
+						cursorId={notesVim.detailCursorId}
+						editingId={notesVim.detailEditingId}
+						onpick={(line) => notesVim.pickDetail(line)}
+						onedit={(line) => notesVim.editDetail(line)}
+						ondone={() => notesVim.stopEditingDetail()}
+					/>
+				{/key}
+			</div>
+		{/if}
+	</div>
 {:else if tab === 'jobs'}
 	<!-- Positions to apply to, found by the searcher (docs/job-schema.md) or added here. -->
 	<div class="split" class:open={jobDetail}>

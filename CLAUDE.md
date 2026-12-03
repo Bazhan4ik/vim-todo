@@ -31,6 +31,7 @@ open its folder; to remove one, delete the folder and the few lines that referen
 | Claude connector (MCP) | `features/claude/` | `mcp.server.ts` (endpoint), `tools.server.ts`, `prompts.server.ts`, `brief.server.ts` (the "get me started" instructions), `context.server.ts` (shared lookups/formatting), `link.ts`, `ui/` |
 | Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (keys and sequences like `>>` → command; add shortcuts here), `cursor.ts` (pure cursor movement and ranges), `vim.store.svelte.ts` (where the cursor is: the list, the details pane or the tab bar; select mode, register, folds, renaming, draft), `folds.ts` (folds remembered per device in a cookie), `screen.ts` (where lines are on screen, by their `data-line`: keeping the cursor in view, Ctrl+D / Ctrl+U, `zz`), `ui/VimKeys.svelte` (window key listener), `ui/VimStatus.svelte` (select / yanked badge) |
 | Job positions (the Jobs tab) | `features/jobs/` | `types.ts` (the job shape, `readJob`: reads searcher documents leniently, `sortJobs`, zod for what the app writes), `jobs.repo.server.ts` (only writes your fields, see docs/job-schema.md), `jobs.store.svelte.ts` (browser state, optimistic, undo), `view.ts` (pure: jobs as lines + subtasks, and what each vim command does to them), `format.ts` (pure: pay, deadline, the details pane's lines), `ui/` (`JobList`, `JobRow`, `JobDetails`; they reuse the task list's `DraftRow`, `RenameInput`, tag chips and detail editors) |
+| Notes (the Notes tab) | `features/notes/` | `types.ts` (a note is one Markdown `body`; zod; `sortNotes`: newest first), `format.ts` (pure: a note as its title, the first line, and its content, the rest: `splitNote`, `withTitle`, `withContent`; the editor's `NOTE_LINES`), `notes.repo.server.ts` (collection `notes`; deleted notes go to a trash, purged after 30 days), `notes.store.svelte.ts` (`create`, `rename`, `setContent`, `removeMany` undoable; `saveContent` saves while typing), `ui/NoteList.svelte` (one line per note: its title), `ui/NoteEditor.svelte` (the title, then the content in a frameless text box) |
 | The task being worked on (Currently) | `features/currently/` | `types.ts` (`{ taskId, startedAt }`), `currently.server.ts` (kept as one setting), `currently.store.svelte.ts` (browser state; `start` / `stop` undoable, `replace` plain), `format.ts` (pure: "started 32 min ago", "finish in 18 min"), `ui/CurrentlyRow.svelte` (the line above the list) |
 | The day pane (today's timetable) | `features/day/` | `grid.ts` (pure: a day in the user's timezone as `SLOT_MINUTES` slots of real time, right on daylight-saving days; `slotAt`, `minutesIn`), `blocks.ts` (pure: events as blocks on that grid, overlapping ones side by side; `eventsBetween`), `next.ts` (pure: the events coming up, "in 25 min"), `ui/UpcomingEvents.svelte`, `ui/DayPane.svelte` (hour lines, events, the cursor or selection, the current-time line, a new event's title: `ui/EventDraft.svelte`). Knows events only as `{ id, title, start, end }` |
 | Events (shown in the day pane) | `features/events/` | `types.ts` (an event is two instants, `start` / `end`, unlike a due date; zod), `events.repo.server.ts` (collection `events`), `events.store.svelte.ts` (the events of the span loaded: `load(from, to)`; `create` and `removeMany` undoable; deleted events go to a trash, purged after 30 days) |
@@ -51,7 +52,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 
 - **Tabs** (`gt` / `gT`, click, or `gg` / `k` from the first line onto the tab bar, then
   `h` / `l`, `j` back down; the tab is in the URL as `?tab=`): List, Upcoming
-  (the tasks not done, sorted by due date; a task ticked there leaves it), Jobs and
+  (the tasks not done, sorted by due date; a task ticked there leaves it), Jobs, Notes and
   Calendar (empty, and `hidden` in `TABS` for now: not in the bar, `gt` skips it). Both task lists are the same `TaskList`
   and commands; only the `Layout` differs (`LIST_LAYOUT` in outline.ts, `DATE_LAYOUT` in
   by-date.ts): how lines are built, where `o` and `p` put tasks, what folds under what,
@@ -61,7 +62,10 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   under. On Calendar (`idle`), the cursor stays on the tab bar. Jobs is its own list
   (`JobList`) with its own `VimStore` (`jobsVim`, commands in `src/routes/job-commands.ts`);
   `active` is the one the keys drive, and `setTab` keeps the cursor on the tab bar (or in
-  the list) when it switches between the two. The tab bar
+  the list) when it switches between them. Notes is a third list (`NoteList`, `notesVim`,
+  set up in +page.svelte): the moves, `o` / `O` (a new note, titled, at the top), `dd`, and
+  `l` / `h`: the note's editor on the right, as a task's details pane (its `details` lines are
+  the title and the content; `i` edits either, `dd` on the content empties it). The tab bar
   is the list page's top row, with the nav icons (`src/routes/Nav.svelte`) on the right;
   it is the top of the list's column (the `top` snippet in `.list-pane`), so it is as wide
   as the list and moves with it when a pane opens beside it. Other pages get those icons
@@ -162,6 +166,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 | `GET /api/importance?tz=` | importance report for all open tasks |
 | `GET /api/calendar/connect`, `GET /api/calendar/callback`, `POST /api/calendar/disconnect` | Google OAuth |
 | `GET/POST /api/jobs` (POST: a job of your own), `GET/PATCH /api/jobs/[id]` (GET adds the posting's full text), `POST /api/jobs/delete`, `POST /api/jobs/restore`, `POST /api/jobs/discard` (only jobs you added), `POST /api/jobs/reorder` | jobs |
+| `GET/POST /api/notes` (`{ body }`), `PATCH /api/notes/[id]` (`{ body }`), `POST /api/notes/delete` (to the trash), `POST /api/notes/restore` (Undo), `DELETE /api/notes/[id]` (for good: undo of creating) | notes |
 | `POST /mcp/[secret]` | Claude connector |
 | `/`, `/settings`, `/trust` | pages |
 
