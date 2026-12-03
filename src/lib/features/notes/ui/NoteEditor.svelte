@@ -1,13 +1,15 @@
 <script lang="ts">
 	// The note editor (`l` on a note), right of the list: two lines, like a task's details.
 	// The title: `i` (or a click) edits it in place. The content (the Markdown after the
-	// title): a plain text box with no frame, which `i` (or a click) types into; Esc,
-	// Ctrl/Cmd+Enter or clicking away stops. What is typed is saved as it goes, and the
-	// whole stretch of typing is one undo step.
+	// title): a Markdown editor with vim keys (MarkdownEditor), which `i` (or a click)
+	// goes into, in normal mode; Esc in normal mode, or clicking away, leaves it. What is
+	// typed is saved as it goes, and the whole stretch of editing is one undo step of the
+	// page (inside the editor, `u` is the editor's own undo).
 	import RenameInput from '#lib/features/tasks/ui/RenameInput.svelte';
 	import { noteTitle, splitNote, type NoteLine } from '../format';
 	import type { NotesStore } from '../notes.store.svelte';
 	import type { Note } from '../types';
+	import MarkdownEditor from './MarkdownEditor.svelte';
 
 	/** Typing is saved after this long without a key. */
 	const AUTOSAVE_MS = 1000;
@@ -24,7 +26,7 @@
 	}: {
 		note: Note;
 		store: NotesStore;
-		/** On a device that can only view: the content can't be typed into. */
+		/** On a device that can only view: the content can't be changed. */
 		readOnly?: boolean;
 		/** The editor line the cursor is on. */
 		cursorId?: string | null;
@@ -38,35 +40,24 @@
 
 	const content = $derived(splitNote(note.body).content);
 
-	let area = $state<HTMLTextAreaElement>();
-	let text = $state('');
-	/** The content when typing started (for its undo step); null while not typing. */
+	/** What the editor holds while it has the focus. */
+	let text = '';
+	/** The content when editing started (for its undo step); null while not editing. */
 	let before: string | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
-	// The saved content, except while typing: a save landing then would undo the keys typed since.
-	$effect.pre(() => {
-		const saved = content;
-		if (before === null) text = saved;
-	});
-
-	// `i` / Enter on the content line: type at its end.
-	$effect(() => {
-		if (editingId !== 'content' || !area || document.activeElement === area) return;
-		area.focus();
-		area.setSelectionRange(area.value.length, area.value.length);
-	});
-
 	function onfocus() {
-		before = text;
+		text = content;
+		before = content;
 	}
 
-	function oninput() {
+	function oninput(typed: string) {
+		text = typed;
 		clearTimeout(timer);
 		timer = setTimeout(() => store.saveContent(note.id, text), AUTOSAVE_MS);
 	}
 
-	/** Typing ended: save what is left and record the undo step. */
+	/** Editing ended: save what is left and record the undo step. */
 	function finish() {
 		if (before === null) return;
 		clearTimeout(timer);
@@ -77,13 +68,6 @@
 	function onblur() {
 		finish();
 		if (editingId === 'content') ondone?.();
-	}
-
-	function onkeydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
-		if (event.key === 'Escape' || (event.key === 'Enter' && (event.metaKey || event.ctrlKey))) {
-			event.preventDefault();
-			event.currentTarget.blur();
-		}
 	}
 
 	// Closing the editor (or opening another note) while typing still saves it.
@@ -119,17 +103,15 @@
 			</h2>
 		</li>
 		<li class="line" class:cursor={cursorId === 'content'} onpointerup={() => pointer('content')}>
-			<textarea
-				bind:this={area}
-				bind:value={text}
-				aria-label="Content"
-				placeholder="Write here. Markdown works: **bold**, ## headings, - lists"
-				readonly={readOnly}
-				{onfocus}
+			<MarkdownEditor
+				value={content}
+				{readOnly}
+				focus={editingId === 'content'}
+				label="Content"
 				{oninput}
+				{onfocus}
 				{onblur}
-				{onkeydown}
-			></textarea>
+			/>
 		</li>
 	</ul>
 </aside>
@@ -160,25 +142,5 @@
 		line-height: 1.35;
 		letter-spacing: -0.01em;
 		overflow-wrap: anywhere;
-	}
-	/* Just the text, as if it were part of the page: no box, no frame, no handle. */
-	textarea {
-		display: block;
-		width: 100%;
-		min-height: 12lh;
-		margin: 0;
-		padding: 0;
-		font: inherit;
-		line-height: 1.6;
-		color: inherit;
-		overflow-wrap: anywhere;
-		background: none;
-		border: 0;
-		outline: none;
-		resize: none;
-		field-sizing: content;
-	}
-	textarea::placeholder {
-		color: var(--text-3);
 	}
 </style>
