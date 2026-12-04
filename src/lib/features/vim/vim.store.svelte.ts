@@ -16,7 +16,8 @@
 // The page scrolls to keep the cursor on screen (`reveal`), and `zz` centers it.
 // The page can put `header` lines above the list (e.g. the task being worked on): the
 // cursor moves onto them like onto any line, but they have no number and their keys are
-// the page's.
+// the page's. A tab can have a cursor of its own instead of lines (`keys`, e.g. the
+// week's grid): only the tab bar is handled here, and its keys go to the page.
 //
 // On a device that can only view (`readOnly`), the keys that would change something do
 // nothing; moving, folding, the details pane and the tabs still work.
@@ -111,8 +112,12 @@ export interface VimOptions {
 	 * Call `resetModes` when the tab changes. Without it there is no tab bar to go to.
 	 */
 	switchTab?: (delta: 1 | -1) => void;
-	/** While true (a tab without a list), the cursor stays on the tab bar. */
-	idle?: () => boolean;
+	/**
+	 * A tab with a cursor of its own instead of lines (e.g. the Calendar tab's week):
+	 * while the cursor is off the tab bar, every key but `gt` / `gT` goes here, and `j`
+	 * on the tab bar goes back into it. Returns 'tabs' to put the cursor on the tab bar.
+	 */
+	keys?: (command: Command, count?: number) => 'tabs' | void;
 	/** Lines above the list that aren't part of it. */
 	header?: HeaderOptions;
 	/**
@@ -280,7 +285,7 @@ export class VimStore {
 
 	#onTabs = $state(false);
 	/** The cursor is on the tab bar (the list cursor waits where it was). */
-	tabsFocused = $derived.by(() => this.#onTabs || !!this.#options.idle?.());
+	tabsFocused = $derived(this.#onTabs);
 
 	constructor(options: VimOptions) {
 		this.#options = options;
@@ -295,6 +300,12 @@ export class VimStore {
 	run(command: Command, count?: number) {
 		if (command === 'next-tab' || command === 'previous-tab') {
 			return this.#options.switchTab?.(command === 'next-tab' ? 1 : -1);
+		}
+		const keys = this.#options.keys;
+		if (keys && !this.tabsFocused) {
+			if (this.#options.readOnly && CHANGING_COMMANDS.has(command)) return this.#options.readOnly();
+			if (keys(command, count) === 'tabs' && this.#options.switchTab) this.#onTabs = true;
+			return;
 		}
 		if (this.leftOpen) return this.#runInLeft(command, count);
 		// In the details, `gg` goes to their first line instead; with a count, to that line.
@@ -387,6 +398,15 @@ export class VimStore {
 		if (!this.openedId) return;
 		if (this.#options.details?.canOpen(id)) this.#openDetails(id);
 		else this.closeDetails();
+	}
+
+	/**
+	 * Takes the cursor off the tab bar, back to where it was (e.g. on a tab switched to
+	 * from a list, as the cursor was in the list).
+	 */
+	leaveTabs() {
+		if (this.#options.keys) this.#onTabs = false;
+		else if (this.cursorId) this.pick(this.cursorId);
 	}
 
 	/**
@@ -613,8 +633,10 @@ export class VimStore {
 	 * Keys on the tab bar: `h` / `l` switch tabs (the cursor stays here to keep going),
 	 * `j` goes to the first line, `G` to the last and `H` / `M` / `L` to the highest /
 	 * middle / lowest on screen, `u` undoes, Esc puts yanked lines back. Nothing else.
+	 * On a tab with `keys`, `j` goes back to its cursor and the other moves do nothing.
 	 */
 	#runOnTabs(command: Command, count?: number) {
+		const own = !!this.#options.keys;
 		switch (command) {
 			case 'left':
 			case 'right':
@@ -622,9 +644,12 @@ export class VimStore {
 				this.#options.switchTab?.(command === 'right' ? 1 : -1);
 				return;
 			case 'down': {
+				if (own) {
+					this.#onTabs = false;
+					return;
+				}
 				// The tab bar is line 0: `j` goes to the first line (a header line if there
 				// is one, else line 1), `3j` to line 3.
-				if (this.#options.idle?.()) return;
 				if (count !== undefined) return this.#toLine(count);
 				const lines = this.#lines();
 				if (!lines.length) return;
@@ -634,14 +659,14 @@ export class VimStore {
 			}
 			case 'to-tabs': // only with a count, see `run`
 			case 'bottom':
-				if (this.#options.idle?.()) return;
+				if (own) return;
 				if (count !== undefined) return this.#toLine(count);
 				this.#onTabs = false;
 				return this.#toBottom();
 			case 'screen-top':
 			case 'screen-middle':
 			case 'screen-bottom':
-				if (this.#options.idle?.()) return;
+				if (own) return;
 				return this.#toScreenEdge(SCREEN_EDGES[command]);
 			case 'undo':
 				this.#options.undo?.();

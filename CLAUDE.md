@@ -34,6 +34,7 @@ open its folder; to remove one, delete the folder and the few lines that referen
 | Notes (the Notes tab) | `features/notes/` | `types.ts` (a note is one Markdown `body`; zod; `sortNotes`: newest first), `format.ts` (pure: a note as its title, the first line, and its content, the rest: `splitNote`, `withTitle`, `withContent`; the editor's `NOTE_LINES`), `notes.repo.server.ts` (collection `notes`; deleted notes go to a trash, purged after 30 days), `notes.store.svelte.ts` (`create`, `rename`, `setContent`, `removeMany` undoable; `saveContent` saves while typing), `ui/NoteList.svelte` (one line per note: its title), `ui/NoteEditor.svelte` (the title, then the content, down to the bottom of the screen, where the editor's mode bar is; the pane is twice as wide as a task's details), `ui/MarkdownEditor.svelte` (the content's editor: CodeMirror 6 with vim keys from `@replit/codemirror-vim`; Esc in normal mode and `k` on its first line leave it, `:q` / `:w` are defined here; knows nothing about notes), `ui/live-preview.ts` (Obsidian-style: the Markdown shown formatted, its signs hidden except on the cursor's lines; task boxes tick) |
 | The task being worked on (Currently) | `features/currently/` | `types.ts` (`{ taskId, startedAt }`), `currently.server.ts` (kept as one setting), `currently.store.svelte.ts` (browser state; `start` / `stop` undoable, `replace` plain), `format.ts` (pure: "started 32 min ago", "finish in 18 min"), `ui/CurrentlyRow.svelte` (the line above the list) |
 | The day pane (today's timetable) | `features/day/` | `grid.ts` (pure: a day in the user's timezone as `SLOT_MINUTES` slots of real time, right on daylight-saving days; `slotAt`, `minutesIn`), `blocks.ts` (pure: events as blocks on that grid, overlapping ones side by side; `eventsBetween`), `next.ts` (pure: the events coming up, "in 25 min"), `ui/UpcomingEvents.svelte`, `ui/DayPane.svelte` (hour lines, events, the cursor or selection, the current-time line, a new event's title: `ui/EventDraft.svelte`). Knows events only as `{ id, title, start, end }` |
+| The week (the Calendar tab) | `features/week/` | `week.ts` (pure: seven days from `WEEK_STARTS_ON` as `ROWS` of `ROW_MINUTES` by the wall clock, the same for every day, so they line up on daylight-saving days; `weekDays`, `moveCursor`, `weekBlocks`: day/blocks.ts's blocks placed by the wall clock), `week.store.svelte.ts` (the cursor: a date and a row; the week shown is the cursor's, `first`), `ui/WeekView.svelte` (the days' names, then the rows, scrolling inside it; drawn like `DayPane`). Uses only day/'s pure `grid.ts` and `blocks.ts`, nothing of the day pane's UI; knows nothing about keys |
 | Events (shown in the day pane) | `features/events/` | `types.ts` (an event is two instants, `start` / `end`, unlike a due date; zod), `events.repo.server.ts` (collection `events`), `events.store.svelte.ts` (the events of the span loaded: `load(from, to)`; `create` and `removeMany` undoable; deleted events go to a trash, purged after 30 days) |
 | Trusted devices (everyone else can only view) | `features/devices/` | `policy.ts` (the read-only message, /trust attempts), `trust.server.ts` (cookie: an HMAC of `TRUST_KEY`), `guard.server.ts` (`guard(event)`: 403 unless trusted), `ui/` |
 
@@ -53,13 +54,18 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 - **Tabs** (`gt` / `gT`, click, or `gg` / `k` from the first line onto the tab bar, then
   `h` / `l`, `j` back down; the tab is in the URL as `?tab=`): List, Upcoming
   (the tasks not done, sorted by due date; a task ticked there leaves it), Jobs, Notes and
-  Calendar (empty, and `hidden` in `TABS` for now: not in the bar, `gt` skips it). Both task lists are the same `TaskList`
+  Calendar (a week of timetables, `features/week/`). Both task lists are the same `TaskList`
   and commands; only the `Layout` differs (`LIST_LAYOUT` in outline.ts, `DATE_LAYOUT` in
   by-date.ts): how lines are built, where `o` and `p` put tasks, what folds under what,
   and whether categories are titles or a prefix before the title ("Work: Report"). On
   Upcoming a task's place is its due date: `o` copies the category and due date of the
   task it opens next to, and `p` gives pasted tasks the due date of the task they go
-  under. On Calendar (`idle`), the cursor stays on the tab bar. Jobs is its own list
+  under. Calendar has a `VimStore` with no lines (`calendarVim`) for its tab bar, and a
+  cursor of its own, a row of a day (`WeekStore`): `VimOptions.keys` sends it every key but
+  `gt` / `gT`, mapped in `src/routes/calendar-commands.ts` (`j` / `k` a row, `h` / `l` a day,
+  into the next or previous week past either end; `k` on the top row and `gg` go to the tab
+  bar). It loads its own `EventsStore` (`weekEvents`: the week shown, when the tab opens and
+  when the week changes). Jobs is its own list
   (`JobList`) with its own `VimStore` (`jobsVim`, commands in `src/routes/job-commands.ts`);
   `active` is the one the keys drive, and `setTab` keeps the cursor on the tab bar (or in
   the list) when it switches between them. Notes is a third list (`NoteList`, `notesVim`,

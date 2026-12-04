@@ -1,7 +1,8 @@
 <script lang="ts">
 	// The main page. This file is the composition point: it creates the stores and wires
 	// features together. Tabs (`gt` / `gT`): the list, the tasks by due date (Upcoming),
-	// the job positions (Jobs), Markdown notes (Notes, `notesVim`) and a calendar (empty for now); the two task lists differ
+	// the job positions (Jobs), Markdown notes (Notes, `notesVim`) and the week's events (Calendar,
+	// `calendarVim`, its keys in ./calendar-commands.ts); the two task lists differ
 	// only in their layout (see `Layout` in outline.ts). Jobs have their own list and vim
 	// cursor (`jobsVim`), with what its commands do in ./job-commands.ts. Importance colors the due dates in the list
 	// (`dueTone`) and its note goes into the details pane as a snippet; the vim cursor through cursorId/selectedIds/renamingId/draft; what each vim command
@@ -65,6 +66,10 @@
 	import { VimStore } from '#lib/features/vim/vim.store.svelte.ts';
 	import VimKeys from '#lib/features/vim/ui/VimKeys.svelte';
 	import VimStatus from '#lib/features/vim/ui/VimStatus.svelte';
+	import { weekDays } from '#lib/features/week/week.ts';
+	import { WeekStore } from '#lib/features/week/week.store.svelte.ts';
+	import WeekView from '#lib/features/week/ui/WeekView.svelte';
+	import { calendarKeys } from './calendar-commands';
 	import { jobActions, jobPaste } from './job-commands';
 	import { addSection, currentlyKeys, listActions, listPaste, renameSection } from './list-commands';
 	import Nav from './Nav.svelte';
@@ -83,6 +88,9 @@
 	// svelte-ignore state_referenced_locally
 	const currently = new CurrentlyStore(data.currently);
 	const events = new EventsStore();
+	// The Calendar tab's: the week shown (the day pane keeps today's and the next days').
+	const weekEvents = new EventsStore();
+	const week = new WeekStore();
 	const importance = new ImportanceStore();
 	// A due date is red when it's late or the task should be started now, amber when time is getting short.
 	function dueTone(task: Task): DueTone | null {
@@ -101,15 +109,13 @@
 		{ id: 'upcoming', label: 'Upcoming' },
 		{ id: 'jobs', label: 'Jobs' },
 		{ id: 'notes', label: 'Notes' },
-		// Hidden until it shows something: not in the tab bar, `gt` skips it.
-		{ id: 'calendar', label: 'Calendar', hidden: true }
+		{ id: 'calendar', label: 'Calendar' }
 	] as const;
 	type Tab = (typeof TABS)[number]['id'];
-	const SHOWN_TABS = TABS.filter((t) => !('hidden' in t && t.hidden));
 
 	// The tab is in the URL (?tab=upcoming) so a reload stays on it.
 	const asked = page.url.searchParams.get('tab');
-	let tab = $state<Tab>(SHOWN_TABS.find((t) => t.id === asked)?.id ?? 'list');
+	let tab = $state<Tab>(TABS.find((t) => t.id === asked)?.id ?? 'list');
 	// The calendar shows no list; the list's layout stays underneath so the cursor keeps its place.
 	const layout = $derived(tab === 'upcoming' ? DATE_LAYOUT : LIST_LAYOUT);
 
@@ -122,13 +128,13 @@
 		tab = next;
 		// Tasks and jobs have a cursor each: it stays on the tab bar if it was there, or in the list.
 		if (onTabs && !active.tabsFocused) active.run('to-tabs');
-		else if (!onTabs && active.tabsFocused && active.cursorId) active.pick(active.cursorId);
+		else if (!onTabs && active.tabsFocused) active.leaveTabs();
 		void goto(next === 'list' ? '/' : `/?tab=${next}`, { shallow: true, replace: true });
 	}
 
 	function switchTab(delta: 1 | -1) {
-		const index = SHOWN_TABS.findIndex((t) => t.id === tab);
-		setTab(SHOWN_TABS[(index + delta + SHOWN_TABS.length) % SHOWN_TABS.length].id);
+		const index = TABS.findIndex((t) => t.id === tab);
+		setTab(TABS[(index + delta + TABS.length) % TABS.length].id);
 	}
 
 	// The list as sections and lines (see outline.ts). `fullView` has everything, laid out
@@ -183,7 +189,6 @@
 			onchange: (ids) => rememberFolds(ids.filter((id) => fullView.lines.some((l) => l.id === id)))
 		},
 		switchTab,
-		idle: () => tab === 'calendar',
 		header: {
 			lines: () => (currentTask ? [CURRENTLY_LINE] : []),
 			run: currentlyKeys(context, readOnly)
@@ -324,8 +329,21 @@
 	const notesSelected = $derived(new Set(notesVim.selectedIds));
 	const noteDetail = $derived(notesVim.openedId ? (notes.get(notesVim.openedId) ?? null) : null);
 
-	/** The cursor the keys drive: the jobs' on the Jobs tab, the notes' on Notes, the tasks' everywhere else. */
-	const active: VimStore = $derived(tab === 'jobs' ? jobsVim : tab === 'notes' ? notesVim : vim);
+	// The Calendar tab: a week of timetables, the cursor on one row of one day (`h` / `l`
+	// go from day to day, into the next or previous week; see ./calendar-commands.ts).
+	// Its events load when the tab opens and when the week changes.
+	const calendarVim = new VimStore({ lines: () => [], keys: calendarKeys(week), switchTab, undo: () => undo(), readOnly });
+	const calendarDays = $derived(week.first ? weekDays(week.first, clock.tz) : []);
+	$effect(() => {
+		if (tab === 'calendar' && calendarDays.length) {
+			weekEvents.load(calendarDays[0].start, calendarDays[calendarDays.length - 1].end).catch(() => {});
+		}
+	});
+
+	/** The cursor the keys drive: each tab's own; the tasks' on List and Upcoming. */
+	const active: VimStore = $derived(
+		tab === 'jobs' ? jobsVim : tab === 'notes' ? notesVim : tab === 'calendar' ? calendarVim : vim
+	);
 	const draft = $derived(vim.draft ? layout.draftSlot(view, vim.draft.anchorId, vim.draft.side) : null);
 
 	// Recompute importance whenever something that affects deadlines changes.
@@ -343,6 +361,7 @@
 		// Undo steps refer to this page's stores; never keep steps from another visit.
 		clearUndo();
 		const stopClock = clock.start();
+		week.start(Date.now(), clock.tz);
 		const timer = setInterval(() => importance.refresh(), 5 * MINUTE);
 		// Pick up changes made elsewhere (another device, or Claude) when returning to the tab.
 		const onVisible = () => {
@@ -352,6 +371,7 @@
 			notes.reload().catch(() => {});
 			currently.reload().catch(() => {});
 			events.reload().catch(() => {});
+			weekEvents.reload().catch(() => {});
 			importance.refresh();
 		};
 		document.addEventListener('visibilitychange', onVisible);
@@ -374,7 +394,7 @@
 {#snippet top()}
 	<header class="top">
 		<Tabs
-			tabs={SHOWN_TABS}
+			tabs={TABS}
 			active={tab}
 			onselect={setTab}
 			focused={active.tabsFocused}
@@ -386,8 +406,25 @@
 {/snippet}
 
 {#if tab === 'calendar'}
-	<!-- The calendar: empty for now. -->
-	{@render top()}
+	<!-- The week, as tall as the window under the tabs (its rows scroll inside it). -->
+	<div class="calendar">
+		{@render top()}
+		<div class="week-pane">
+			{#if calendarDays.length}
+				<WeekView
+					days={calendarDays}
+					events={weekEvents.events}
+					tz={clock.tz}
+					now={clock.now}
+					cursor={calendarVim.tabsFocused ? null : week.cursor}
+					onpick={(cursor) => {
+						week.pick(cursor);
+						calendarVim.leaveTabs();
+					}}
+				/>
+			{/if}
+		</div>
+	</div>
 {:else if tab === 'notes'}
 	<!-- Markdown notes, as a list of their titles; with one open (`l`), its editor on the right. -->
 	<div class="split notes" class:open={noteDetail}>
@@ -605,6 +642,22 @@
 	}
 	.split.notes.open .list-pane {
 		padding-bottom: 96px;
+	}
+	/* The Calendar tab: the page as wide as with a pane open, and the week down to the
+	   bottom of the window (it sticks at the page's top padding, +layout.svelte). */
+	:global(.page:has(.calendar)) {
+		max-width: 1240px;
+		padding-bottom: 0;
+	}
+	.calendar {
+		display: flex;
+		flex-direction: column;
+		height: calc(100vh - 28px);
+	}
+	.week-pane {
+		flex: 1;
+		min-height: 0;
+		padding-bottom: 24px;
 	}
 	/* The events coming up: at the left edge of the screen (nothing around it is
 	   positioned, so `left` is from the page's edge), level with the list's first line (it

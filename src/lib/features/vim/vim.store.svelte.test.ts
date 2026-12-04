@@ -225,8 +225,7 @@ describe('folds', () => {
 describe('tabs', () => {
 	it('asks for the next or previous tab with gt / gT, ending the modes but keeping the register', () => {
 		const switched: number[] = [];
-		let idle = false;
-		const vim = new VimStore({ lines: () => ['a', 'b'], switchTab: (delta) => void switched.push(delta), idle: () => idle });
+		const vim = new VimStore({ lines: () => ['a', 'b'], switchTab: (delta) => void switched.push(delta) });
 		vim.run('yank');
 		vim.run('select');
 		vim.run('next-tab');
@@ -235,15 +234,64 @@ describe('tabs', () => {
 		expect(switched).toEqual([1, -1]);
 		expect(vim.selecting).toBe(false);
 		expect(vim.register).toEqual(['a']);
+	});
+});
 
-		// A tab without a list: only gt / gT work.
-		idle = true;
-		vim.run('down');
-		vim.run('open-below');
+describe('a tab with a cursor of its own', () => {
+	function own(options: { readOnly?: () => void } = {}) {
+		const switched: number[] = [];
+		const ran: string[] = [];
+		const vim = new VimStore({
+			lines: () => [],
+			switchTab: (d) => void switched.push(d),
+			// `k` goes up to the tab bar, as from a top row.
+			keys: (command, count) => {
+				ran.push(count === undefined ? command : `${count}${command}`);
+				if (command === 'up') return 'tabs';
+			},
+			...options
+		});
+		return { vim, switched, ran };
+	}
+
+	it('gets every key but gt / gT', () => {
+		const { vim, switched, ran } = own();
+		vim.run('down', 3);
+		vim.run('left');
 		vim.run('next-tab');
-		expect(vim.cursorId).toBe('a');
-		expect(vim.draft).toBeNull();
-		expect(switched).toEqual([1, -1, 1]);
+		expect(ran).toEqual(['3down', 'left']);
+		expect(switched).toEqual([1]);
+		expect(vim.tabsFocused).toBe(false);
+	});
+
+	it('puts the cursor on the tab bar when asked; j there goes back, the rest stay on the bar', () => {
+		const { vim, switched, ran } = own();
+		vim.run('up');
+		expect(vim.tabsFocused).toBe(true);
+		vim.run('bottom');
+		vim.run('screen-top');
+		vim.run('right');
+		expect(switched).toEqual([1]);
+		expect(vim.tabsFocused).toBe(true);
+		vim.run('down');
+		expect(vim.tabsFocused).toBe(false);
+		expect(ran).toEqual(['up']);
+	});
+
+	it('leaves the tab bar for it when the page says so', () => {
+		const { vim } = own();
+		vim.run('up');
+		vim.leaveTabs();
+		expect(vim.tabsFocused).toBe(false);
+	});
+
+	it('does not get the keys that change something on a device that can only view', () => {
+		let refused = 0;
+		const { vim, ran } = own({ readOnly: () => void refused++ });
+		vim.run('delete');
+		vim.run('down');
+		expect(ran).toEqual(['down']);
+		expect(refused).toBe(1);
 	});
 });
 
@@ -314,18 +362,13 @@ describe('the tab bar', () => {
 		expect(vim.cursorId).toBe('b');
 	});
 
-	it('keeps the cursor there on a tab without a list', () => {
-		let idle = true;
-		const switched: number[] = [];
-		const vim = new VimStore({ lines: () => ['a'], switchTab: (d) => void switched.push(d), idle: () => idle });
-		expect(vim.tabsFocused).toBe(true);
+	it('leaves it for where the cursor was in the list when the page says so', () => {
+		const { vim } = tabbed();
 		vim.run('down');
-		expect(vim.tabsFocused).toBe(true);
-		// h / l from there keep it on the bar on the next tab too.
-		vim.run('right');
-		idle = false;
-		expect(switched).toEqual([1]);
-		expect(vim.tabsFocused).toBe(true);
+		vim.run('to-tabs');
+		vim.leaveTabs();
+		expect(vim.tabsFocused).toBe(false);
+		expect(vim.cursorId).toBe('b');
 	});
 });
 
