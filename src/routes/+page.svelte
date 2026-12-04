@@ -105,9 +105,11 @@
 		{ id: 'calendar', label: 'Calendar', hidden: true }
 	] as const;
 	type Tab = (typeof TABS)[number]['id'];
-	// Jobs is only in the bar on a trusted device.
+	// Jobs and Notes are only in the bar on a trusted device.
 	// svelte-ignore state_referenced_locally
-	const SHOWN_TABS = TABS.filter((t) => !('hidden' in t && t.hidden) && (data.device.trusted || t.id !== 'jobs'));
+	const SHOWN_TABS = TABS.filter(
+		(t) => !('hidden' in t && t.hidden) && (data.device.trusted || (t.id !== 'jobs' && t.id !== 'notes'))
+	);
 
 	// The tab is in the URL (?tab=upcoming) so a reload stays on it.
 	const asked = page.url.searchParams.get('tab');
