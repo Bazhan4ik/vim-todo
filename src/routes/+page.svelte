@@ -66,10 +66,11 @@
 	import { VimStore } from '#lib/features/vim/vim.store.svelte.ts';
 	import VimKeys from '#lib/features/vim/ui/VimKeys.svelte';
 	import VimStatus from '#lib/features/vim/ui/VimStatus.svelte';
+	import { weekScreen } from '#lib/features/week/screen.ts';
 	import { weekDays } from '#lib/features/week/week.ts';
 	import { WeekStore } from '#lib/features/week/week.store.svelte.ts';
 	import WeekView from '#lib/features/week/ui/WeekView.svelte';
-	import { calendarKeys } from './calendar-commands';
+	import { calendarKeys, saveDraft } from './calendar-commands';
 	import { jobActions, jobPaste } from './job-commands';
 	import { addSection, currentlyKeys, listActions, listPaste, renameSection } from './list-commands';
 	import Nav from './Nav.svelte';
@@ -90,7 +91,7 @@
 	const events = new EventsStore();
 	// The Calendar tab's: the week shown (the day pane keeps today's and the next days').
 	const weekEvents = new EventsStore();
-	const week = new WeekStore();
+	const week = new WeekStore({ screen: weekScreen(() => document.querySelector<HTMLElement>('[data-week-scroller]')) });
 	const importance = new ImportanceStore();
 	// A due date is red when it's late or the task should be started now, amber when time is getting short.
 	function dueTone(task: Task): DueTone | null {
@@ -125,6 +126,7 @@
 		vim.resetModes();
 		jobsVim.resetModes();
 		notesVim.resetModes();
+		week.reset();
 		tab = next;
 		// Tasks and jobs have a cursor each: it stays on the tab bar if it was there, or in the list.
 		if (onTabs && !active.tabsFocused) active.run('to-tabs');
@@ -215,10 +217,12 @@
 	const day = $derived(dayGrid(today, clock.tz));
 	const blocks = $derived(eventBlocks(day, events.events));
 	// The events loaded are today's and the next UPCOMING_DAYS', for the ones coming up:
-	// once the clock knows the timezone, and again when the day changes.
+	// once the clock knows the timezone, again when the day changes, and when the List or
+	// Upcoming tab opens (the Calendar tab may have added some).
 	const clockStarted = $derived(clock.now !== null);
+	const showsDay = $derived(tab === 'list' || tab === 'upcoming');
 	$effect(() => {
-		if (clockStarted) events.load(day.start, day.end + UPCOMING_DAYS * DAY).catch(() => {});
+		if (clockStarted && showsDay) events.load(day.start, day.end + UPCOMING_DAYS * DAY).catch(() => {});
 	});
 	// Listed left of the list while the day pane is closed.
 	const upcoming = $derived(clock.now === null ? [] : upcomingEvents(events.events, clock.now));
@@ -332,7 +336,7 @@
 	// The Calendar tab: a week of timetables, the cursor on one row of one day (`h` / `l`
 	// go from day to day, into the next or previous week; see ./calendar-commands.ts).
 	// Its events load when the tab opens and when the week changes.
-	const calendarVim = new VimStore({ lines: () => [], keys: calendarKeys(week), switchTab, undo: () => undo(), readOnly });
+	const calendarVim = new VimStore({ lines: () => [], keys: calendarKeys(week, () => undo()), switchTab, undo: () => undo(), readOnly });
 	const calendarDays = $derived(week.first ? weekDays(week.first, clock.tz) : []);
 	$effect(() => {
 		if (tab === 'calendar' && calendarDays.length) {
@@ -410,13 +414,18 @@
 	<div class="calendar">
 		{@render top()}
 		<div class="week-pane">
-			{#if calendarDays.length}
+			{#if calendarDays.length && week.cursor}
 				<WeekView
 					days={calendarDays}
 					events={weekEvents.events}
 					tz={clock.tz}
 					now={clock.now}
-					cursor={calendarVim.tabsFocused ? null : week.cursor}
+					cursor={week.cursor}
+					hideCursor={calendarVim.tabsFocused}
+					selection={week.selection}
+					draft={week.draft}
+					savedraft={saveDraft(week, weekEvents, () => clock.tz)}
+					ondraftdone={() => week.stopDraft()}
 					onpick={(cursor) => {
 						week.pick(cursor);
 						calendarVim.leaveTabs();

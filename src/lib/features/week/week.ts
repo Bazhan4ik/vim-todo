@@ -7,7 +7,7 @@
 // the hour that never happens stays an empty row and the hour that happens twice shares
 // its rows. So events go where they start and end on the wall clock; which ones overlap
 // still goes by real time (eventBlocks in day/blocks.ts).
-import { formatClock, MINUTE, zonedParts } from '#lib/core/time.ts';
+import { formatClock, MINUTE, zonedParts, zonedToUtc } from '#lib/core/time.ts';
 import { eventBlocks, type Block, type DayEvent } from '#lib/features/day/blocks.ts';
 import { dateIn, dayGrid, type Day } from '#lib/features/day/grid.ts';
 
@@ -16,7 +16,7 @@ export const ROW_MINUTES = 30;
 const DAY_MINUTES = 24 * 60;
 
 /** The first day of a week: 0 = Sunday, 1 = Monday. */
-export const WEEK_STARTS_ON = 1;
+export const WEEK_STARTS_ON = 0;
 
 export interface Row {
 	/** Wall-clock minutes from midnight. */
@@ -38,6 +38,13 @@ export const ROWS: readonly Row[] = Array.from({ length: DAY_MINUTES / ROW_MINUT
 export interface WeekCursor {
 	date: string;
 	row: number;
+}
+
+/** Some consecutive rows of a day, from the first to the last (e.g. selected with `v`). */
+export interface RowRange {
+	date: string;
+	first: number;
+	last: number;
 }
 
 /** The date `days` days after `date` (before, when negative). */
@@ -71,6 +78,13 @@ export function cursorAt(ms: number, tz: string): WeekCursor {
 	return { date: dateIn(ms, tz), row: Math.floor(wallMinutes(ms, tz) / ROW_MINUTES) };
 }
 
+/** The time `range` covers (ms): from its first row's wall-clock start in `tz` to its last row's end. */
+export function rangeInstants(range: RowRange, tz: string): { start: number; end: number } {
+	const [y, m, d] = range.date.split('-').map(Number);
+	const at = (row: number) => zonedToUtc(y, m, d, 0, row * ROW_MINUTES, tz);
+	return { start: at(range.first), end: at(range.last + 1) };
+}
+
 /** Where instant `ms` is on `day`'s column, in wall-clock minutes from the top; null if it isn't that day. */
 export function minutesOn(day: Day, ms: number, tz: string): number | null {
 	return ms >= day.start && ms < day.end ? wallMinutes(ms, tz) : null;
@@ -90,10 +104,10 @@ export function weekBlocks(day: Day, events: readonly DayEvent[], tz: string): B
 	});
 }
 
-/** "Mon" and "30", for a day's heading. */
-export function dayHeading(date: string): { weekday: string; day: number } {
+/** "Mon 30", a day's name over its column. */
+export function formatDayName(date: string): string {
 	const [y, m, d] = date.split('-').map(Number);
-	return { weekday: WEEKDAY.format(Date.UTC(y, m - 1, d)), day: d };
+	return `${WEEKDAY.format(Date.UTC(y, m - 1, d))} ${d}`;
 }
 
 /** "Nov 30 – Dec 6, 2026" */

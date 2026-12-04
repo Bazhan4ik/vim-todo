@@ -3,10 +3,11 @@ import type { DayEvent } from '#lib/features/day/blocks.ts';
 import {
 	addDays,
 	cursorAt,
-	dayHeading,
+	formatDayName,
 	formatWeekRange,
 	minutesOn,
 	moveCursor,
+	rangeInstants,
 	ROWS,
 	weekBlocks,
 	weekDays,
@@ -20,15 +21,15 @@ describe('dates', () => {
 		expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
 	});
 
-	it('starts a week on Monday', () => {
-		expect(weekStart('2026-12-04')).toBe('2026-11-30'); // a Friday
-		expect(weekStart('2026-11-30')).toBe('2026-11-30'); // the Monday itself
-		expect(weekStart('2026-12-06')).toBe('2026-11-30'); // the Sunday after
+	it('starts a week on Sunday', () => {
+		expect(weekStart('2026-12-04')).toBe('2026-11-29'); // a Friday
+		expect(weekStart('2026-11-29')).toBe('2026-11-29'); // the Sunday itself
+		expect(weekStart('2026-12-05')).toBe('2026-11-29'); // the Saturday after
 	});
 
 	it('names a day and a week', () => {
-		expect(dayHeading('2026-11-30')).toEqual({ weekday: 'Mon', day: 30 });
-		expect(formatWeekRange('2026-11-30', '2026-12-06').replace(/\s/g, ' ')).toBe('Nov 30 – Dec 6, 2026');
+		expect(formatDayName('2026-11-30')).toBe('Mon 30');
+		expect(formatWeekRange('2026-11-29', '2026-12-05').replace(/\s/g, ' ')).toBe('Nov 29 – Dec 5, 2026');
 	});
 });
 
@@ -56,6 +57,19 @@ describe('the cursor', () => {
 	it('starts on the row it is now, where the user is', () => {
 		// 23:40 UTC is 00:40 the next day in Prague.
 		expect(cursorAt(Date.parse('2026-11-30T23:40:00Z'), 'Europe/Prague')).toEqual({ date: '2026-12-01', row: 1 });
+	});
+});
+
+describe('rangeInstants', () => {
+	it('is the time some rows cover, by the wall clock where the user is', () => {
+		const { start, end } = rangeInstants({ date: '2026-12-04', first: 18, last: 20 }, 'Europe/Prague');
+		expect(new Date(start).toISOString()).toBe('2026-12-04T08:00:00.000Z'); // 9:00
+		expect(new Date(end).toISOString()).toBe('2026-12-04T09:30:00.000Z'); // 10:30
+	});
+
+	it('ends at the next midnight after the last row', () => {
+		const { end } = rangeInstants({ date: '2026-12-04', first: 47, last: 47 }, 'UTC');
+		expect(new Date(end).toISOString()).toBe('2026-12-05T00:00:00.000Z');
 	});
 });
 

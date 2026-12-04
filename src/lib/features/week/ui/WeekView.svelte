@@ -2,18 +2,27 @@
 	// The Calendar tab: a week as seven timetables side by side, drawn like the day pane
 	// (rows of ROW_MINUTES, a line on every hour, events as gray blocks, a red line at the
 	// current time), with one set of times down the left (see week.ts). The cursor is one
-	// row of one day; the rows scroll inside the view, which keeps the cursor in sight and
-	// opens centred on it.
+	// row of one day, or the rows selected; `i` types a new event's title over `draft`.
+	// The rows scroll inside `[data-week-scroller]` (screen.ts keeps the cursor in view),
+	// opening centred on the cursor.
+	import { untrack } from 'svelte';
 	import type { DayEvent } from '#lib/features/day/blocks.ts';
 	import type { Day } from '#lib/features/day/grid.ts';
-	import { dayHeading, formatWeekRange, minutesOn, ROW_MINUTES, ROWS, weekBlocks, type WeekCursor } from '../week';
+	import EventDraft from '#lib/features/day/ui/EventDraft.svelte';
+	import { PAD_PX, ROW_PX, weekScreen } from '../screen';
+	import { formatDayName, formatWeekRange, minutesOn, ROW_MINUTES, ROWS, weekBlocks, type RowRange, type WeekCursor } from '../week';
 
 	let {
 		days,
 		events,
 		tz,
 		now,
-		cursor = null,
+		cursor,
+		hideCursor = false,
+		selection = null,
+		draft = null,
+		savedraft,
+		ondraftdone,
 		onpick
 	}: {
 		/** The seven days shown (`weekDays`). */
@@ -22,45 +31,40 @@
 		tz: string;
 		/** The time (ms), for the current-time line; null while unknown. */
 		now: number | null;
-		/** Where the cursor is; null hides it (e.g. while it is on the tab bar). */
-		cursor?: WeekCursor | null;
+		cursor: WeekCursor;
+		/** The cursor is elsewhere (e.g. on the tab bar): not drawn. */
+		hideCursor?: boolean;
+		/** The rows selected (select mode), drawn instead of the cursor. */
+		selection?: RowRange | null;
+		/** The rows a new event's title is being typed over. */
+		draft?: RowRange | null;
+		/** Creates the new event with this title; resolves to its id, or null. */
+		savedraft?: (title: string) => Promise<string | null>;
+		/** Called when the new event is saved (its id) or cancelled (null). */
+		ondraftdone?: (id: string | null) => void;
 		onpick?: (cursor: WeekCursor) => void;
 	} = $props();
 
-	/** How tall a row is; anything on the grid is its minutes × this / ROW_MINUTES. */
-	const ROW_PX = 24;
-	/** Room above the first row, for its time label. */
-	const PAD_PX = 8;
-	/** Kept between the cursor and the top or bottom of the view, as the list does. */
-	const MARGIN_PX = 48;
 	const px = (minutes: number) => (minutes * ROW_PX) / ROW_MINUTES;
 
 	const columns = $derived(
 		days.map((day) => ({
 			day,
-			heading: dayHeading(day.date),
+			name: formatDayName(day.date),
 			blocks: weekBlocks(day, events, tz),
 			/** Where the current-time line is; null on any day but today. */
 			now: now === null ? null : minutesOn(day, now, tz)
 		}))
 	);
 
-	let centred = false;
-	/** Whenever the cursor moves, the rows scroll to keep it in view (the first time, to centre it). */
-	function reveal(scroller: HTMLElement) {
-		const row = cursor?.row;
-		if (row === undefined) return;
-		const top = PAD_PX + row * ROW_PX;
-		const bottom = top + ROW_PX;
-		const { scrollTop, clientHeight } = scroller;
-		if (!centred) {
-			centred = true;
-			scroller.scrollTop = top - (clientHeight - ROW_PX) / 2;
-		} else if (top - MARGIN_PX < scrollTop) {
-			scroller.scrollTop = top - MARGIN_PX;
-		} else if (bottom + MARGIN_PX > scrollTop + clientHeight) {
-			scroller.scrollTop = bottom + MARGIN_PX - clientHeight;
-		}
+	/** Where the cursor (or selection) is drawn: a day's rows. */
+	const mark = $derived<RowRange | null>(
+		hideCursor ? null : (selection ?? { date: cursor.date, first: cursor.row, last: cursor.row })
+	);
+
+	/** Opens centred on the cursor (where it is when the view appears; it isn't followed). */
+	function centre(scroller: HTMLElement) {
+		weekScreen(() => scroller).center(untrack(() => cursor.row));
 	}
 </script>
 
@@ -71,14 +75,11 @@
 	<div class="head">
 		<span></span>
 		{#each columns as column (column.day.date)}
-			<div class="name" class:today={column.now !== null}>
-				<span class="weekday">{column.heading.weekday}</span>
-				<span class="number">{column.heading.day}</span>
-			</div>
+			<div class="name" class:today={column.now !== null}>{column.name}</div>
 		{/each}
 	</div>
-	<div class="scroller" {@attach reveal}>
-		<div class="grid">
+	<div class="scroller" data-week-scroller {@attach centre}>
+		<div class="grid" style:padding="{PAD_PX}px 0">
 			<ol class="times" aria-hidden="true">
 				{#each ROWS as row (row.minutes)}
 					<li style:height="{ROW_PX}px">
@@ -97,7 +98,8 @@
 							></li>
 						{/each}
 					</ol>
-					<!-- Over the rows: the events, then the cursor, then the current time. -->
+					<!-- Over the rows: the events, then the cursor (or selection), the current
+					     time and the new event, each above the one before. -->
 					<div class="layer">
 						{#each column.blocks as block (block.id)}
 							<div
@@ -110,11 +112,25 @@
 								<span class="title">{block.title}</span>
 							</div>
 						{/each}
-						{#if cursor?.date === column.day.date}
-							<div class="mark" style:top="{cursor.row * ROW_PX}px" style:height="{ROW_PX}px"></div>
+						{#if mark?.date === column.day.date}
+							<div
+								class="mark"
+								class:selected={selection}
+								style:top="{mark.first * ROW_PX}px"
+								style:height="{(mark.last - mark.first + 1) * ROW_PX}px"
+							></div>
 						{/if}
 						{#if column.now !== null}
 							<div class="now" style:top="{px(column.now)}px" aria-hidden="true"></div>
+						{/if}
+						{#if draft?.date === column.day.date && savedraft}
+							<div
+								class="event draft"
+								style:top="{draft.first * ROW_PX}px"
+								style:height="{(draft.last - draft.first + 1) * ROW_PX}px"
+							>
+								<EventDraft save={savedraft} ondone={(id) => ondraftdone?.(id)} />
+							</div>
 						{/if}
 					</div>
 				</div>
@@ -152,40 +168,24 @@
 		border-bottom: 1px solid var(--border);
 	}
 	.name {
-		display: flex;
-		align-items: baseline;
-		justify-content: center;
-		gap: 6px;
 		min-width: 0;
-		color: var(--text-2);
-	}
-	.weekday {
-		font-size: 12px;
-	}
-	.number {
-		font-size: 15px;
-		font-weight: 600;
+		text-align: center;
+		font-size: 13px;
+		font-weight: 500;
 		font-variant-numeric: tabular-nums;
+		color: var(--text-2);
+		white-space: nowrap;
 	}
 	.today {
 		color: var(--text);
-	}
-	.today .number {
-		padding: 0 7px;
-		border-radius: 999px;
-		background: var(--text);
-		color: var(--bg);
+		text-decoration: underline;
+		text-underline-offset: 4px;
 	}
 	.scroller {
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
 		scrollbar-gutter: stable;
-	}
-	/* The padding leaves room for the first and last time labels, which sit centred on
-	   their lines. */
-	.grid {
-		padding: 8px 0;
 	}
 	ol {
 		list-style: none;
@@ -195,6 +195,7 @@
 	.times li {
 		position: relative;
 	}
+	/* Centred on their lines; the grid's padding leaves room for the first and last. */
 	.times span {
 		position: absolute;
 		top: 0;
@@ -246,13 +247,16 @@
 		display: block;
 		overflow-wrap: anywhere;
 	}
-	/* Multiplied, so the cursor still shows over an event's gray. */
+	/* Multiplied, so the cursor (or selection) still shows over an event's gray. */
 	.mark {
 		position: absolute;
 		left: 0;
 		right: 0;
 		background: var(--cursor-row);
 		mix-blend-mode: multiply;
+	}
+	.mark.selected {
+		background: var(--selected-row);
 	}
 	.now {
 		position: absolute;
@@ -272,5 +276,12 @@
 		height: 8px;
 		border-radius: 50%;
 		background: var(--danger);
+	}
+	.draft {
+		left: 0;
+		right: 0;
+		background: var(--surface);
+		border: 1px solid var(--border-strong);
+		pointer-events: auto;
 	}
 </style>
