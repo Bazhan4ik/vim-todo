@@ -1,5 +1,6 @@
-// Browser state for the Calendar tab: where the week's cursor is, the rows selected (`v`)
-// and where a new event's title is being typed (`i`). The week shown is the one the
+// Browser state for the Calendar tab: where the week's cursor is, the rows selected (`v`;
+// commands apply to them, or to the cursor's row: `range`) and where a new event's title
+// is being typed (`i`). The week shown is the one the
 // cursor's day is in, so moving the cursor past either end of it shows the previous or
 // next week; in select mode it only goes up and down its day. Keeps the cursor in view
 // through `screen` (screen.ts). Knows nothing about keys (see src/routes/calendar-commands.ts).
@@ -21,6 +22,11 @@ export class WeekStore {
 		if (this.#anchor === null || !cursor) return null;
 		return { date: cursor.date, first: Math.min(this.#anchor, cursor.row), last: Math.max(this.#anchor, cursor.row) };
 	});
+	/** The rows a command applies to (`i`, `dd`): the selected ones, or the cursor's. */
+	range = $derived.by((): RowRange | null => {
+		const cursor = this.cursor;
+		return this.selection ?? (cursor ? { date: cursor.date, first: cursor.row, last: cursor.row } : null);
+	});
 	/** The rows a new event's title is being typed over; null when none is. */
 	draft = $state<RowRange | null>(null);
 
@@ -40,11 +46,15 @@ export class WeekStore {
 		this.#screen?.reveal(this.cursor.row);
 	}
 
-	/** `H` / `L`: to the highest / lowest row wholly in view. It is in view, so nothing scrolls. */
-	toScreenEdge(edge: 'top' | 'bottom') {
+	/**
+	 * `H` / `M` / `L`: to the highest / middle (the higher of two) / lowest row wholly in
+	 * view. It is in view, so nothing scrolls.
+	 */
+	toScreenEdge(edge: 'top' | 'middle' | 'bottom') {
 		const view = this.#screen?.inView();
 		if (!this.cursor || !view || view.first > view.last) return;
-		this.cursor = { ...this.cursor, row: edge === 'top' ? view.first : view.last };
+		const row = edge === 'top' ? view.first : edge === 'bottom' ? view.last : Math.floor((view.first + view.last) / 2);
+		this.cursor = { ...this.cursor, row };
 	}
 
 	/** `zz`: scrolls so the cursor is in the middle. */
@@ -63,9 +73,7 @@ export class WeekStore {
 
 	/** `i`: a new event over the selected rows, or the cursor's; select mode ends. */
 	startDraft() {
-		const cursor = this.cursor;
-		if (!cursor) return;
-		this.draft = this.selection ?? { date: cursor.date, first: cursor.row, last: cursor.row };
+		this.draft = this.range;
 		this.#anchor = null;
 	}
 

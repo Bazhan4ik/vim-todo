@@ -25,10 +25,12 @@ describe('WeekStore', () => {
 		expect(scrolled).toEqual(['reveal 22', 'reveal 22']);
 	});
 
-	it('goes to the highest and lowest rows in view without scrolling, and centres', () => {
+	it('goes to the highest, middle and lowest rows in view without scrolling, and centres', () => {
 		const { week, scrolled } = setup();
 		week.toScreenEdge('top');
 		expect(week.cursor?.row).toBe(10);
+		week.toScreenEdge('middle');
+		expect(week.cursor?.row).toBe(20);
 		week.toScreenEdge('bottom');
 		expect(week.cursor?.row).toBe(30);
 		week.center();
@@ -46,6 +48,14 @@ describe('WeekStore', () => {
 		expect(week.selection).toBeNull();
 		week.move({ days: 1 });
 		expect(week.cursor?.date).toBe('2026-12-05');
+	});
+
+	it('applies commands to the selection, or the cursor’s row', () => {
+		const { week } = setup();
+		expect(week.range).toEqual({ date: '2026-12-04', first: 20, last: 20 });
+		week.toggleSelect();
+		week.move({ rows: -2 });
+		expect(week.range).toEqual({ date: '2026-12-04', first: 18, last: 20 });
 	});
 
 	it('starts a new event over the selection, or the cursor’s row, ending select mode', () => {

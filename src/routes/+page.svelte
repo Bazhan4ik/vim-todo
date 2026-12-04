@@ -336,7 +336,8 @@
 	// The Calendar tab: a week of timetables, the cursor on one row of one day (`h` / `l`
 	// go from day to day, into the next or previous week; see ./calendar-commands.ts).
 	// Its events load when the tab opens and when the week changes.
-	const calendarVim = new VimStore({ lines: () => [], keys: calendarKeys(week, () => undo()), switchTab, undo: () => undo(), readOnly });
+	const calendar = { week, events: weekEvents, tz: () => clock.tz, undo: () => undo() };
+	const calendarVim = new VimStore({ lines: () => [], keys: calendarKeys(calendar), switchTab, undo: () => undo(), readOnly });
 	const calendarDays = $derived(week.first ? weekDays(week.first, clock.tz) : []);
 	$effect(() => {
 		if (tab === 'calendar' && calendarDays.length) {
@@ -424,7 +425,7 @@
 					hideCursor={calendarVim.tabsFocused}
 					selection={week.selection}
 					draft={week.draft}
-					savedraft={saveDraft(week, weekEvents, () => clock.tz)}
+					savedraft={saveDraft(calendar)}
 					ondraftdone={() => week.stopDraft()}
 					onpick={(cursor) => {
 						week.pick(cursor);
