@@ -31,28 +31,30 @@ export class NotesStore {
 
 	// Plain methods: they record nothing.
 
-	/** Replaces a note's whole text. */
-	async update(id: string, body: string) {
+	/** Replaces a note's whole text. False if saving failed (the error is shown). */
+	async update(id: string, body: string): Promise<boolean> {
 		const index = this.notes.findIndex((n) => n.id === id);
-		if (index === -1) return;
+		if (index === -1) return false;
 		this.notes[index] = { ...this.notes[index], body };
 		try {
 			const saved = await api.patch<Note>(`/api/notes/${id}`, { body });
 			const current = this.notes.findIndex((n) => n.id === id);
 			// Only the server's own field, so text typed while saving is not overwritten.
 			if (current !== -1) this.notes[current] = { ...this.notes[current], updatedAt: saved.updatedAt };
+			return true;
 		} catch (err) {
 			notifyError(err);
 			await this.reload().catch(() => {});
+			return false;
 		}
 	}
 
-	/** Saves the content while it is being typed (no undo step, see `setContent`). */
-	async saveContent(id: string, content: string) {
+	/** Saves the content while it is being typed (no undo step, see `setContent`). False if saving failed. */
+	async saveContent(id: string, content: string): Promise<boolean> {
 		const note = this.get(id);
-		if (!note) return;
+		if (!note) return false;
 		const body = withContent(note.body, content);
-		if (body !== note.body) await this.update(id, body);
+		return body === note.body || (await this.update(id, body));
 	}
 
 	/** Removes notes for good (the undo of creating them). */

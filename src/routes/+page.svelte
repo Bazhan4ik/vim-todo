@@ -314,7 +314,9 @@
 		details: {
 			canOpen: (id) => !!notes.get(id),
 			lines: () => [...NOTE_LINES],
-			clear: (id, line) => (line === 'content' ? notes.clearContent(id) : undefined)
+			clear: (id, line) => (line === 'content' ? notes.clearContent(id) : undefined),
+			// The content's editor can be gone into to read it; it refuses changes itself.
+			editable: (_, line) => line !== 'content'
 		},
 		switchTab,
 		screen: windowScreen
@@ -388,7 +390,7 @@
 	{@render top()}
 {:else if tab === 'notes'}
 	<!-- Markdown notes, as a list of their titles; with one open (`l`), its editor on the right. -->
-	<div class="split" class:open={noteDetail}>
+	<div class="split notes" class:open={noteDetail}>
 		<div class="list-pane">
 			{@render top()}
 			<div class="list-body">
@@ -421,6 +423,7 @@
 						onpick={(line) => notesVim.pickDetail(line)}
 						onedit={(line) => notesVim.editDetail(line)}
 						ondone={() => notesVim.stopEditingDetail()}
+						onclose={() => notesVim.closeDetails()}
 					/>
 				{/key}
 			</div>
@@ -590,6 +593,19 @@
 	:global(.page:has(.split.open, .split.day)) {
 		max-width: 1240px;
 	}
+	/* A note's editor is twice as wide as a task's details: it gets its 880px first, the
+	   list (only titles) what is left, at least 320px (720px at the page's widest). */
+	.split.notes.open {
+		grid-template-columns: minmax(320px, 1fr) minmax(0, 880px);
+	}
+	/* No room under the editor (see below): the list has it. */
+	:global(.page:has(.split.notes.open)) {
+		max-width: 1680px;
+		padding-bottom: 0;
+	}
+	.split.notes.open .list-pane {
+		padding-bottom: 96px;
+	}
 	/* The events coming up: at the left edge of the screen (nothing around it is
 	   positioned, so `left` is from the page's edge), level with the list's first line (it
 	   stays where it would be, at the top of .list-body; the margin lines its text up with
@@ -632,9 +648,19 @@
 		padding-left: 28px;
 		border-left: 1px solid var(--border);
 	}
+	/* A note's editor reaches the bottom of the screen, where its mode bar is (its text
+	   scrolls inside it). It sticks at the page's top padding (+layout.svelte), where it
+	   starts, so it never moves. */
+	.split.notes .detail-pane {
+		top: 28px;
+		height: calc(100vh - 28px);
+		max-height: none;
+		overflow: hidden;
+	}
 	/* No room for both: under the tabs, the details take the screen until h, the day until l. */
 	@media (max-width: 900px) {
 		.split.open,
+		.split.notes.open,
 		.split.day {
 			grid-template-columns: minmax(0, 1fr);
 		}
@@ -644,6 +670,9 @@
 		.split.open .list-body,
 		.split.day .list-body {
 			display: none;
+		}
+		.split.notes.open .list-pane {
+			padding-bottom: 0;
 		}
 		.detail-pane {
 			padding-left: 0;
