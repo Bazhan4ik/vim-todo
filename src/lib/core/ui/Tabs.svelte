@@ -1,5 +1,5 @@
 <script lang="ts" generics="Id extends string">
-	// A row of tabs: the active one on black. Only the bar: the page shows what belongs to
+	// A row of tabs: the active one filled with the text color. Only the bar: the page shows what belongs to
 	// the active tab.
 	let {
 		tabs,

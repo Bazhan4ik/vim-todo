@@ -188,6 +188,14 @@
 	   ever pass under it). */
 	div :global(.cm-editor .cm-panels) {
 		background: var(--bg);
+		color: var(--text);
+	}
+	div :global(.cm-editor .cm-panels-bottom) {
+		border-top-color: var(--border);
+	}
+	/* The selection in the theme's colors (CodeMirror's own is light gray, on a long selector). */
+	div :global(.cm-editor .cm-selectionLayer .cm-selectionBackground) {
+		background: var(--selected-row) !important;
 	}
 	/* A light gray cursor: vim's block (normal and visual mode; the letter shows on it) and
 	   the line in insert mode. */

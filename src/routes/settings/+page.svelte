@@ -6,6 +6,7 @@
 	import ClaudeSettings from '#lib/features/claude/ui/ClaudeSettings.svelte';
 	import DeviceSettings from '#lib/features/devices/ui/DeviceSettings.svelte';
 	import Trash from '#lib/features/tasks/ui/Trash.svelte';
+	import ThemeSettings from '#lib/features/theme/ui/ThemeSettings.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -15,6 +16,11 @@
 </script>
 
 <svelte:head><title>Settings · Tasks</title></svelte:head>
+
+<section>
+	<h2>Appearance</h2>
+	<ThemeSettings initial={data.theme} />
+</section>
 
 <section>
 	<h2>Categories</h2>

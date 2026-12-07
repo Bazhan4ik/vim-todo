@@ -1,5 +1,6 @@
 /* Global design tokens and base element styles. Component-specific styles live in
-   each .svelte file. Light theme only, by design. */
+   each .svelte file. Light by default; dark when <html data-theme="dark"> (chosen in
+   settings, features/theme/). Components use only these tokens, never literal colors. */
 @import '@fontsource-variable/inter';
 
 :root {
@@ -15,13 +16,42 @@
 	--selected-row: #e6e6e4;
 	/* An event's block in the day pane. */
 	--event: #ebebe9;
+	/* How the day pane's cursor shows over an event: darkening it. */
+	--mark-blend: multiply;
 	/* Where a paste will land. */
 	--marker: #2f6fed;
 	--danger: #b3261e;
 	--warn: #8a5a00;
+	/* Text on a --text background (the primary button, a toast, the active tab). */
+	--on-text: #ffffff;
+	--primary-hover: #000000;
+	--backdrop: rgb(0 0 0 / 0.18);
 	--radius: 8px;
 	--font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
 	color-scheme: light;
+}
+
+/* Soft dark: charcoal, not black, and warm off-white text, not pure white. */
+:root[data-theme='dark'] {
+	--bg: #1f2023;
+	--surface: #25272b;
+	--border: #33353a;
+	--border-strong: #45474d;
+	--text: #dddbd5;
+	--text-2: #a3a29c;
+	--text-3: #6e7075;
+	--hover: #2b2d31;
+	--cursor-row: #292b2f;
+	--selected-row: #34363b;
+	--event: #33363c;
+	--mark-blend: screen;
+	--marker: #6f9cf2;
+	--danger: #e57b72;
+	--warn: #d6a24c;
+	--on-text: #1f2023;
+	--primary-hover: #f0eee8;
+	--backdrop: rgb(0 0 0 / 0.45);
+	color-scheme: dark;
 }
 
 *,
@@ -116,10 +146,11 @@ textarea.field {
 .button.primary {
 	background: var(--text);
 	border-color: var(--text);
-	color: #fff;
+	color: var(--on-text);
 }
 .button.primary:hover {
-	background: #000;
+	background: var(--primary-hover);
+	border-color: var(--primary-hover);
 }
 .button.quiet {
 	border-color: transparent;
@@ -159,8 +190,8 @@ textarea.field {
 	content: '';
 	width: 8px;
 	height: 4px;
-	border-left: 2px solid #fff;
-	border-bottom: 2px solid #fff;
+	border-left: 2px solid var(--on-text);
+	border-bottom: 2px solid var(--on-text);
 	transform: translateY(-1px) rotate(-45deg);
 }
 .check.small {
