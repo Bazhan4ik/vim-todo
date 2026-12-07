@@ -27,6 +27,9 @@
 	--primary-hover: #000000;
 	--backdrop: rgb(0 0 0 / 0.18);
 	--radius: 8px;
+	/* A list's line (task, subtask, title, the tab bar): its height and its highlight's corners. */
+	--line: 24px;
+	--line-radius: 4px;
 	--font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
 	color-scheme: light;
 }

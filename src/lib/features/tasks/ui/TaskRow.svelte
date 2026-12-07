@@ -163,7 +163,8 @@
 		display: flex;
 		align-items: flex-start;
 		gap: 10px;
-		padding: 9px 12px;
+		/* --line tall: a row of text (1.5em) and the rest above and below it. */
+		padding: calc((var(--line) - 1.5em) / 2) 12px;
 	}
 	.row > .check {
 		margin-top: 2.5px;
@@ -199,11 +200,14 @@
 		flex: none;
 		color: var(--text-2);
 	}
+	/* The negative margins let the tag chips (22px) reach into the line's padding instead of
+	   making the line taller than --line. */
 	.meta {
 		flex: none;
 		display: flex;
 		align-items: center;
 		align-self: center;
+		margin-block: -2px;
 		gap: 10px;
 		font-size: 12px;
 		color: var(--text-2);
@@ -215,20 +219,20 @@
 	.soon {
 		color: var(--warn);
 	}
-	/* Subtasks look exactly like task rows (same text, box, padding and 2px gap as the
-	   list), just indented. The margins line the first and last one up with the row's
-	   own padding, so the spacing between lines is the same everywhere. */
+	/* Subtasks look exactly like task rows (same text, box and padding as the list), just
+	   indented. The margins line the first and last one up with the row's own padding, so
+	   the spacing between lines is the same everywhere. */
 	.subtasks {
+		--pad: calc((var(--line) - 1.5em) / 2);
 		list-style: none;
-		margin: 11px 0 -9px;
+		margin: var(--pad) 0 calc(-1 * var(--pad));
 		padding: 0;
 		display: grid;
-		gap: 2px;
 	}
 	.subtasks li {
 		margin-inline: -12px;
-		padding: 9px 12px;
-		border-radius: var(--radius);
+		padding: var(--pad) 12px;
+		border-radius: var(--line-radius);
 	}
 	.subtasks li.cursor {
 		background: var(--cursor-row);

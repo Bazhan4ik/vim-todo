@@ -36,20 +36,20 @@
 	.tabs {
 		display: inline-flex;
 		gap: 2px;
-		padding: 3px;
-		border-radius: 10px;
+		border-radius: var(--line-radius);
 	}
 	.tabs.focused {
 		background: var(--cursor-row);
 	}
 	button {
-		padding: 4px 12px;
+		padding: 0 10px;
 		border: 0;
-		border-radius: 7px;
+		border-radius: var(--line-radius);
 		background: none;
 		font: inherit;
 		font-size: 13.5px;
 		font-weight: 500;
+		line-height: var(--line);
 		color: var(--text-2);
 		cursor: pointer;
 	}

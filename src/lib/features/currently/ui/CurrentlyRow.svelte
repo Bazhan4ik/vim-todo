@@ -53,8 +53,8 @@
 		align-items: baseline;
 		gap: 10px;
 		margin-bottom: 14px;
-		padding: 9px 12px;
-		border-radius: var(--radius);
+		padding: calc((var(--line) - 1.5em) / 2) 12px;
+		border-radius: var(--line-radius);
 	}
 	.cursor {
 		background: var(--cursor-row);

@@ -231,12 +231,11 @@
 		margin: 0;
 		padding: 0;
 		display: grid;
-		gap: 2px;
 		/* One step in, as subtasks sit under their task: a checkbox and the gap after it. */
 		--indent: 26px;
 	}
 	li {
-		border-radius: var(--radius);
+		border-radius: var(--line-radius);
 	}
 	/* Tasks under a category title (and their draft row, paste marker and "Hiding …"). */
 	li.nested {
@@ -248,10 +247,10 @@
 	li.selected {
 		background: var(--selected-row);
 	}
-	/* As tall as a task's line (21px of text + 2 × 9px), so the lines, and the numbers
-	   beside them, are evenly spaced. */
+	/* As tall as a task's line (--line), so the lines, and the numbers beside them, are
+	   evenly spaced. */
 	.section {
-		padding: calc((39px - 1.5 * 15px) / 2) 12px;
+		padding: calc((var(--line) - 1.5 * 15px) / 2) 12px;
 	}
 	h2 {
 		display: flex;

@@ -70,6 +70,9 @@
 		padding: 0;
 		display: grid;
 		gap: 2px;
+		/* Still the taller lines, not the task list's (app.css): the draft row (DraftRow) follows these. */
+		--line: 39px;
+		--line-radius: var(--radius);
 	}
 	li {
 		border-radius: var(--radius);

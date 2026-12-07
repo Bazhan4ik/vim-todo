@@ -619,7 +619,7 @@
 		position: absolute;
 		left: 24px;
 		width: calc((100vw - 720px) / 2 - 72px);
-		margin-top: 11px;
+		margin-top: calc((var(--line) - 21px) / 2 + 2px);
 	}
 	.split.open .upcoming {
 		width: calc((100vw - 1200px) / 2 - 72px);

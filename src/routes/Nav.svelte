@@ -34,14 +34,14 @@
 	a {
 		display: grid;
 		place-items: center;
-		width: 32px;
-		height: 32px;
-		border-radius: 6px;
+		width: var(--line);
+		height: var(--line);
+		border-radius: var(--line-radius);
 		color: var(--text-3);
 	}
 	svg {
-		width: 18px;
-		height: 18px;
+		width: 16px;
+		height: 16px;
 		fill: none;
 		stroke: currentColor;
 		stroke-width: 1.6;
