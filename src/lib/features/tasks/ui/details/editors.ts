@@ -1,5 +1,5 @@
 // How each kind of property (see ../../properties.ts) is shown and edited: `Editor` in
-// the details pane, `Inline` at the end of a task's line in the list (for properties
+// the details pane, `Inline` at the end of a task's or subtask's line in the list (for properties
 // with `inList`). A new kind of property (a date, ...) needs an entry here.
 import type { Component } from 'svelte';
 import type { PropertyDef, PropertyKind } from '../../properties';

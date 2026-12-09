@@ -39,7 +39,7 @@ const task = (id: string, overrides: Partial<Task> = {}): Task => ({
 });
 
 const props = (p: Partial<Task['properties']> = {}): Task['properties'] => ({ tags: [], dueDate: null, dueTime: null, note: '', estimate: null, ...p });
-const sub = (id: string, done = false) => ({ id, title: id, done, properties: { note: '' } });
+const sub = (id: string, done = false) => ({ id, title: id, done, properties: { tags: [], note: '' } });
 
 // u, lost (no category) | School: s1 [s1a, s1b], s2 | Empty: (nothing) | Job: j1
 const categories = [
@@ -294,16 +294,16 @@ describe('nestedSubtasks', () => {
 		const b = task('b', { done: true, subtasks: [sub('b1', true)] });
 		expect(nestedSubtasks(parent, [b, task('c')], ['nb', 'nc'])).toEqual([
 			sub('a1'),
-			{ id: 'nb', title: 'b', done: true, properties: { note: '' } },
+			{ id: 'nb', title: 'b', done: true, properties: { tags: [], note: '' } },
 			sub('b1', true),
-			{ id: 'nc', title: 'c', done: false, properties: { note: '' } }
+			{ id: 'nc', title: 'c', done: false, properties: { tags: [], note: '' } }
 		]);
 	});
 
-	it('keeps the note of a task that becomes a subtask, not its tags', () => {
-		const child = task('b', { properties: props({ tags: ['Quick'], note: 'remember' }) });
+	it('keeps the tags and note of a task that becomes a subtask, not its due date', () => {
+		const child = task('b', { properties: props({ tags: ['Quick'], note: 'remember', dueDate: '2026-11-20' }) });
 		expect(nestedSubtasks(task('a'), [child], ['nb'])).toEqual([
-			{ id: 'nb', title: 'b', done: false, properties: { note: 'remember' } }
+			{ id: 'nb', title: 'b', done: false, properties: { tags: ['Quick'], note: 'remember' } }
 		]);
 	});
 
@@ -334,10 +334,10 @@ describe('droppedFields', () => {
 		expect(droppedFields([task('a')])).toBeNull();
 		expect(
 			droppedFields([task('a', { categoryId: 'c', properties: props({ tags: ['Quick'] }) }), task('b', { properties: props({ estimate: 30 }) })])
-		).toBe('category, tags and time estimate');
-		// The note moves along into the subtask; tags can't.
-		expect(droppedFields([task('a', { properties: props({ tags: [], note: 'call first' }) })])).toBeNull();
-		expect(droppedFields([task('a', { properties: props({ tags: ['Quick'], note: '' }) })])).toBe('tags');
+		).toBe('category and time estimate');
+		// The tags and note move along into the subtask; a due date can't.
+		expect(droppedFields([task('a', { properties: props({ tags: ['Quick'], note: 'call first' }) })])).toBeNull();
+		expect(droppedFields([task('a', { properties: props({ tags: ['Quick'], dueDate: '2026-11-20' }) })])).toBe('due date');
 	});
 });
 

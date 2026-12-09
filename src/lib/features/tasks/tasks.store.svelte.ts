@@ -107,7 +107,8 @@ export class TasksStore {
 		value: SubtaskProperties[K]
 	) {
 		const sub = this.get(taskId)?.subtasks.find((s) => s.id === subtaskId);
-		if (!sub || sub.properties[key] === value) return;
+		// By value: tags are a new array every time.
+		if (!sub || JSON.stringify(sub.properties[key]) === JSON.stringify(value)) return;
 		const set = (v: SubtaskProperties[K]) =>
 			this.#setSubtaskFields(taskId, new Map([[subtaskId, { properties: { ...this.#subtask(taskId, subtaskId)!.properties, [key]: v } }]]));
 		const before = sub.properties[key];

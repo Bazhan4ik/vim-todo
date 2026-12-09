@@ -16,7 +16,7 @@ const task = (id: string, due: [string | null, string | null] = [null, null], ov
 	deletedAt: null,
 	...overrides
 });
-const sub = (id: string) => ({ id, title: id, done: false, properties: { note: '' } });
+const sub = (id: string) => ({ id, title: id, done: false, properties: { tags: [], note: '' } });
 
 // In list order.
 const tasks = [

@@ -3,7 +3,7 @@
 	import LineNumber from '#lib/core/ui/LineNumber.svelte';
 	import type { TasksStore } from '../tasks.store.svelte';
 	import { dueInstant } from '../due';
-	import { filledProperties, propertyDef } from '../properties';
+	import { filledProperties, propertyDef, type PropertyOwner } from '../properties';
 	import type { DueTone, Task } from '../types';
 	import { EDITORS } from './details/editors';
 	import RenameInput from './RenameInput.svelte';
@@ -60,13 +60,16 @@
 		return { label: formatWhen(ms, now, tz, !dueTime), tone };
 	});
 	const shownSubtasks = $derived(task.subtasks.filter((s) => !hiddenIds?.has(s.id)));
-	// Properties shown at the end of the line (e.g. tags), when they have a value.
-	const inline = $derived(
-		filledProperties(task.properties, 'task').flatMap((key) => {
+	const inline = $derived(inlineProperties(task.properties, 'task'));
+
+	/** Properties shown at the end of a task's or subtask's line (e.g. tags), when they have a value. */
+	function inlineProperties(properties: object, owner: PropertyOwner) {
+		const values = properties as Record<string, unknown>;
+		return filledProperties(properties, owner).flatMap((key) => {
 			const Inline = propertyDef(key).inList ? EDITORS[propertyDef(key).kind].Inline : undefined;
-			return Inline ? [{ key, Inline }] : [];
-		})
-	);
+			return Inline ? [{ key, Inline, value: values[key] }] : [];
+		});
+	}
 
 	// Ticking and renaming go through the store's undoable commands, mouse or keyboard alike.
 	function toggleSubtask(id: string, done: boolean) {
@@ -111,8 +114,8 @@
 			</span>
 			<span class="meta">
 				{#if due}<span class={due.tone}>{due.label}</span>{/if}
-				{#each inline as { key, Inline } (key)}
-					<Inline value={task.properties[key]} />
+				{#each inline as { key, Inline, value } (key)}
+					<Inline {value} />
 				{/each}
 			</span>
 		</div>
@@ -120,6 +123,7 @@
 		{#if shownSubtasks.length && !folded}
 			<ul class="subtasks">
 				{#each shownSubtasks as sub (sub.id)}
+					{@const subInline = inlineProperties(sub.properties, 'subtask')}
 					<li
 						class:checked={sub.done}
 						class:cursor={cursorId === sub.id}
@@ -137,18 +141,28 @@
 								onclick={refuse}
 								onchange={(e) => toggleSubtask(sub.id, e.currentTarget.checked)}
 							/>
-							<span class="sub-title">
-								{#if renamingId === sub.id}
-									<RenameInput
-										value={sub.title}
-										label="Subtask title"
-										onsave={(title) => store.renameSubtask(task.id, sub.id, title)}
-										ondone={onrenamed}
-									/>
-								{:else}
-									{sub.title}
+							<!-- Laid out like the task's own line: the title, then its tags at the end. -->
+							<div class="head">
+								<span class="sub-title">
+									{#if renamingId === sub.id}
+										<RenameInput
+											value={sub.title}
+											label="Subtask title"
+											onsave={(title) => store.renameSubtask(task.id, sub.id, title)}
+											ondone={onrenamed}
+										/>
+									{:else}
+										{sub.title}
+									{/if}
+								</span>
+								{#if subInline.length}
+									<span class="meta">
+										{#each subInline as { key, Inline, value } (key)}
+											<Inline {value} />
+										{/each}
+									</span>
 								{/if}
-							</span>
+							</div>
 						</div>
 					</li>
 					{#if markerId === sub.id}<li class="marker" aria-hidden="true"></li>{/if}
@@ -258,6 +272,10 @@
 		display: flex;
 		align-items: flex-start;
 		gap: 10px;
+	}
+	.sub-row .head {
+		flex: 1;
+		min-width: 0;
 	}
 	.subtasks .check {
 		margin-top: 2.5px;

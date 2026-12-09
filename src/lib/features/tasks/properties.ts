@@ -66,7 +66,7 @@ export const PROPERTIES = {
 	tags: define({
 		label: 'Tags',
 		kind: 'tags',
-		for: ['task'],
+		for: ['task', 'subtask'],
 		schema: z.array(z.string().trim().min(1).max(30)).max(MAX_TAGS),
 		empty: [],
 		placeholder: 'Add tags',
@@ -226,7 +226,7 @@ export function detailLines(owner: PropertyOwner): DetailLine[] {
 	return ['title', ...keysFor(owner)];
 }
 
-/** Where the cursor lands when the details open (the note, if it has one). */
+/** Where the cursor lands when the details open (the tags). */
 export function detailStart(owner: PropertyOwner): DetailLine {
 	const keys = keysFor(owner);
 	return keys.find((key) => propertyDef(key).start) ?? keys[0] ?? 'title';

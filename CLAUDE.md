@@ -244,7 +244,7 @@ Task properties (shown in the details pane) live in `task.properties` and
 `subtask.properties`, and are declared once in `features/tasks/properties.ts`
 (`PROPERTIES`): label, `kind`, `for` (`['task']`, or `['task', 'subtask']`), zod schema,
 empty value, placeholder, `describe` (plain text, e.g. for Claude), and optionally
-`inList` (also shown at the end of the task's line), `start` (the details pane opens
+`inList` (also shown at the end of the task's or subtask's line, e.g. the tags), `start` (the details pane opens
 there), `text` (typed in a fixed format: parse/format/hint, as the due date, time and
 estimate),
 `alsoSet` (other properties that change along, saved and undone together) and

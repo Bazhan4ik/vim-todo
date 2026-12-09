@@ -4,7 +4,7 @@
 	// Subtasks have fewer properties. A cursor moves over the lines like in the list;
 	// clicking a line starts editing it.
 	import type { Snippet } from 'svelte';
-	import { keysFor, propertyDef, type DetailLine, type PropertyKey } from '../../properties';
+	import { keysFor, propertyDef, type DetailLine, type PropertyKey, type SubtaskProperties } from '../../properties';
 	import type { TasksStore } from '../../tasks.store.svelte';
 	import type { Task } from '../../types';
 	import RenameInput from '../RenameInput.svelte';
@@ -48,7 +48,7 @@
 	}
 
 	function save(key: PropertyKey, value: unknown) {
-		if (subtask) store.setSubtaskProperty(task.id, subtask.id, key as 'note', value as string);
+		if (subtask) store.setSubtaskProperty(task.id, subtask.id, key as keyof SubtaskProperties, value as never);
 		else store.setProperty(task.id, key, value as never);
 	}
 

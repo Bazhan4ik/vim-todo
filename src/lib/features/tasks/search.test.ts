@@ -21,7 +21,7 @@ const tasks = [
 	task('journal', 'COMMST journal assignment about culture in communication', {
 		properties: { tags: ['School'], dueDate: null, dueTime: null, note: 'research definition of culture, pick one point to discuss in the journal', estimate: null }
 	}),
-	task('resume', 'Update resume', { subtasks: [{ id: 's1', title: 'Add internship', done: false, properties: { note: '' } }] }),
+	task('resume', 'Update resume', { subtasks: [{ id: 's1', title: 'Add internship', done: false, properties: { tags: [], note: '' } }] }),
 	task('laundry', 'Do laundry')
 ];
 

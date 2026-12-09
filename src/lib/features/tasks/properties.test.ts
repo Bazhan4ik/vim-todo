@@ -18,14 +18,14 @@ import { taskCreateSchema, taskPatchSchema } from './types';
 const EMPTY = { tags: [], dueDate: null, dueTime: null, note: '', estimate: null };
 
 describe('properties', () => {
-	it('gives tasks tags, a note, a due date and time and a time estimate; subtasks only a note', () => {
+	it('gives tasks tags, a note, a due date and time and a time estimate; subtasks tags and a note', () => {
 		expect(keysFor('task')).toEqual(['tags', 'note', 'dueDate', 'dueTime', 'estimate']);
-		expect(keysFor('subtask')).toEqual(['note']);
+		expect(keysFor('subtask')).toEqual(['tags', 'note']);
 	});
 
 	it('fills in empty values for properties never set', () => {
 		expect(taskPropertiesSchema.parse({})).toEqual(EMPTY);
-		expect(subtaskPropertiesSchema.parse({})).toEqual({ note: '' });
+		expect(subtaskPropertiesSchema.parse({})).toEqual({ tags: [], note: '' });
 		expect(readProperties(undefined, 'task')).toEqual(EMPTY);
 	});
 
@@ -39,7 +39,7 @@ describe('properties', () => {
 	it('drops unknown keys and replaces invalid values when reading', () => {
 		expect(readProperties({ note: 'hi', old: 1 }, 'task')).toEqual({ ...EMPTY, note: 'hi' });
 		expect(readProperties({ note: 42, tags: 'x', dueDate: '2026-02-31' }, 'task')).toEqual(EMPTY);
-		expect(readProperties({ note: 'n', tags: ['a'] }, 'subtask')).toEqual({ note: 'n' });
+		expect(readProperties({ note: 'n', tags: ['a'], dueDate: '2026-11-20' }, 'subtask')).toEqual({ tags: ['a'], note: 'n' });
 	});
 
 	it('validates a change without filling in the rest', () => {
@@ -50,8 +50,8 @@ describe('properties', () => {
 	});
 
 	it('keeps what both have when a task becomes a subtask or back', () => {
-		expect(carryProperties({ tags: ['Quick'], note: 'n' }, 'subtask')).toEqual({ note: 'n' });
-		expect(carryProperties({ note: 'n' }, 'task')).toEqual({ ...EMPTY, note: 'n' });
+		expect(carryProperties({ ...EMPTY, tags: ['Quick'], note: 'n', estimate: 30 }, 'subtask')).toEqual({ tags: ['Quick'], note: 'n' });
+		expect(carryProperties({ tags: ['Quick'], note: 'n' }, 'task')).toEqual({ ...EMPTY, tags: ['Quick'], note: 'n' });
 	});
 
 	it('lists the properties that have a value', () => {
@@ -65,10 +65,9 @@ describe('properties', () => {
 
 	it('lays out the details pane: title, then the properties; the cursor starts on the tags', () => {
 		expect(detailLines('task')).toEqual(['title', 'tags', 'note', 'dueDate', 'dueTime', 'estimate']);
-		expect(detailLines('subtask')).toEqual(['title', 'note']);
+		expect(detailLines('subtask')).toEqual(['title', 'tags', 'note']);
 		expect(detailStart('task')).toBe('tags');
-		// Subtasks have no tags: their first property.
-		expect(detailStart('subtask')).toBe('note');
+		expect(detailStart('subtask')).toBe('tags');
 	});
 });
 
@@ -141,7 +140,7 @@ describe('task schemas', () => {
 	it('gives a new task and its subtasks every property, empty', () => {
 		const task = taskCreateSchema.parse({ title: 'x', subtasks: [{ id: 's', title: 's', done: false }] });
 		expect(task.properties).toEqual(EMPTY);
-		expect(task.subtasks[0].properties).toEqual({ note: '' });
+		expect(task.subtasks[0].properties).toEqual({ tags: [], note: '' });
 	});
 
 	it('leaves properties out of a change unless given', () => {
