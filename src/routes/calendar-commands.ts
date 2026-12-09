@@ -4,25 +4,39 @@
 // middle / lowest row in view, `zz` centres the cursor. `v` selects rows of the cursor's
 // day (only `j` / `k` move then; Esc stops). `i` types a new event's title over them or the
 // cursor's row (Enter saves it: `saveDraft`), `dd` sends the events taking some of that
-// time to the trash, `u` undoes. `k` on the top row and `gg` go up to the tab bar. Other
-// keys do nothing there yet.
+// time to the trash, `u` undoes. `k` on the top row and `gg` go up to the tab bar. Enter
+// opens the details of the event on the cursor's row (features/event-details/; the week
+// shrinks to that day), where the keys move over its lines until `h` or Esc closes them.
+// Other keys do nothing there yet.
 import { eventsBetween } from '#lib/features/day/blocks.ts';
+import type { EventDetailsStore } from '#lib/features/event-details/event-details.store.svelte.ts';
+import { EVENT_LINES } from '#lib/features/event-details/format.ts';
 import type { EventsStore } from '#lib/features/events/events.store.svelte.ts';
 import type { Command } from '#lib/features/vim/keymap.ts';
-import { rangeInstants } from '#lib/features/week/week.ts';
+import { rangeInstants, type WeekCursor } from '#lib/features/week/week.ts';
 import type { WeekStore } from '#lib/features/week/week.store.svelte.ts';
 
 export interface CalendarContext {
 	week: WeekStore;
 	/** The events of the week shown. */
 	events: EventsStore;
+	/** The event whose details are open (Enter). */
+	details: EventDetailsStore;
 	tz: () => string;
 	undo: () => unknown;
 }
 
+/**
+ * The keys that change something here, refused on a device that can only view (the
+ * calendar VimStore's `changing`): Enter only opens an event's details.
+ */
+export const CALENDAR_CHANGING: ReadonlySet<Command> = new Set<Command>(['edit', 'delete']);
+
 /** The calendar VimStore's `keys`. */
-export function calendarKeys({ week, events, tz, undo }: CalendarContext) {
+export function calendarKeys(context: CalendarContext) {
+	const { week, events, details, tz, undo } = context;
 	return (command: Command, count?: number): 'tabs' | void => {
+		if (details.event) return detailsKeys(context, command, count);
 		const n = count ?? 1;
 		switch (command) {
 			case 'down':
@@ -49,6 +63,12 @@ export function calendarKeys({ week, events, tz, undo }: CalendarContext) {
 				return week.stopSelecting();
 			case 'edit':
 				return week.startDraft();
+			case 'toggle': {
+				week.stopSelecting();
+				const event = eventOnCursor(context);
+				if (event) details.open(event.id);
+				return;
+			}
 			case 'delete': {
 				// Undoable, with a toast saying what went.
 				const range = week.range;
@@ -70,6 +90,54 @@ export function calendarKeys({ week, events, tz, undo }: CalendarContext) {
 				return 'tabs';
 		}
 	};
+}
+
+/**
+ * Keys while an event's details are open: `j` / `k` move over its lines (with a count,
+ * that many), `gg` / `G` to the first / last (`2G` to the second), `h` or Esc close them,
+ * `u` undoes. The week's cursor stays where it was.
+ */
+function detailsKeys({ details, undo }: CalendarContext, command: Command, count?: number) {
+	switch (command) {
+		case 'down':
+			return details.move(count ?? 1);
+		case 'up':
+			return details.move(-(count ?? 1));
+		case 'to-tabs':
+			return details.toLine(count ?? 1);
+		case 'bottom':
+			return details.toLine(count ?? EVENT_LINES.length);
+		case 'left':
+		case 'cancel':
+			return details.close();
+		case 'undo':
+			undo();
+			return;
+	}
+}
+
+/**
+ * A click on a row: the cursor goes there. With an event's details open, they show the
+ * event there instead, or close if there is none (as a click in the list does).
+ */
+export function pickRow(context: CalendarContext) {
+	const { week, details } = context;
+	return (cursor: WeekCursor) => {
+		week.pick(cursor);
+		if (!details.event) return;
+		const event = eventOnCursor(context);
+		if (event) details.open(event.id);
+		else details.close();
+	};
+}
+
+/** The event taking some of the cursor's row (the one starting first, if several do), or null. */
+function eventOnCursor({ week, events, tz }: CalendarContext) {
+	const cursor = week.cursor;
+	if (!cursor) return null;
+	const { start, end } = rangeInstants({ date: cursor.date, first: cursor.row, last: cursor.row }, tz());
+	// The events are kept in order of their start.
+	return eventsBetween(events.events, start, end)[0] ?? null;
 }
 
 /** `i`, then Enter: an event over the rows its title was typed on. Resolves to its id, or null. */

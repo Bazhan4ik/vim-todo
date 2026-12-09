@@ -238,7 +238,7 @@ describe('tabs', () => {
 });
 
 describe('a tab with a cursor of its own', () => {
-	function own(options: { readOnly?: () => void } = {}) {
+	function own(options: { readOnly?: () => void; changing?: ReadonlySet<Command> } = {}) {
 		const switched: number[] = [];
 		const ran: string[] = [];
 		const vim = new VimStore({
@@ -291,6 +291,15 @@ describe('a tab with a cursor of its own', () => {
 		vim.run('delete');
 		vim.run('down');
 		expect(ran).toEqual(['down']);
+		expect(refused).toBe(1);
+	});
+
+	it('refuses only the keys it says change something, when it says', () => {
+		let refused = 0;
+		const { vim, ran } = own({ readOnly: () => void refused++, changing: new Set(['delete']) });
+		vim.run('toggle');
+		vim.run('delete');
+		expect(ran).toEqual(['toggle']);
 		expect(refused).toBe(1);
 	});
 });

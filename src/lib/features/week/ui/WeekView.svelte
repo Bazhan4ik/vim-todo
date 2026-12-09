@@ -1,7 +1,8 @@
 <script lang="ts">
-	// The Calendar tab: a week as seven timetables side by side, drawn like the day pane
-	// (rows of ROW_MINUTES, a line on every hour, events as gray blocks, a red line at the
-	// current time), with one set of times down the left (see week.ts). The cursor is one
+	// The Calendar tab: a week as seven timetables side by side (or fewer days, e.g. one
+	// beside an event's details), drawn like the day pane (rows of ROW_MINUTES, a line on
+	// every hour, events as gray blocks, a red line at the current time), with one set of
+	// times down the left (see week.ts). The cursor is one
 	// row of one day, or the rows selected; `i` types a new event's title over `draft`.
 	// The rows scroll inside `[data-week-scroller]` (screen.ts keeps the cursor in view),
 	// opening centred on the cursor.
@@ -25,7 +26,7 @@
 		ondraftdone,
 		onpick
 	}: {
-		/** The seven days shown (`weekDays`). */
+		/** The days shown, in order: the week's seven (`weekDays`), or fewer. */
 		days: Day[];
 		events: readonly DayEvent[];
 		tz: string;
@@ -68,7 +69,7 @@
 	}
 </script>
 
-<section aria-label="Week">
+<section aria-label="Week" style:--days={days.length}>
 	{#if days.length}
 		<h2>{formatWeekRange(days[0].date, days[days.length - 1].date)}</h2>
 	{/if}
@@ -159,7 +160,7 @@
 	.head,
 	.grid {
 		display: grid;
-		grid-template-columns: var(--gutter) repeat(7, minmax(0, 1fr));
+		grid-template-columns: var(--gutter) repeat(var(--days), minmax(0, 1fr));
 	}
 	.head {
 		overflow: hidden;

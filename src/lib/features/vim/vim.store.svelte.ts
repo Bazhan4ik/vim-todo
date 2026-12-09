@@ -98,9 +98,15 @@ export interface VimOptions {
 	undo?: () => unknown;
 	/**
 	 * Set on a device that can only view: called instead of any command that would change
-	 * something (`CHANGING_COMMANDS`, editing or clearing a details line), e.g. to say why.
+	 * something (`changing`, editing or clearing a details line), e.g. to say why.
 	 */
 	readOnly?: () => void;
+	/**
+	 * The commands that change something, which `readOnly` refuses; default
+	 * `CHANGING_COMMANDS`. A tab with `keys` may mean other things by them (on the
+	 * Calendar tab, Enter only opens an event's details).
+	 */
+	changing?: ReadonlySet<Command>;
 	/** The details pane. Without it, `l` does nothing. */
 	details?: DetailsOptions;
 	/** The pane on the left. Without it, `h` in the list does nothing. */
@@ -303,7 +309,7 @@ export class VimStore {
 		}
 		const keys = this.#options.keys;
 		if (keys && !this.tabsFocused) {
-			if (this.#options.readOnly && CHANGING_COMMANDS.has(command)) return this.#options.readOnly();
+			if (this.#refuses(command)) return this.#options.readOnly!();
 			if (keys(command, count) === 'tabs' && this.#options.switchTab) this.#onTabs = true;
 			return;
 		}
@@ -317,7 +323,7 @@ export class VimStore {
 		if (this.cursorId && !HEADER_SHARED.has(command) && this.#headerLines().includes(this.cursorId)) {
 			return this.#options.header!.run(this.cursorId, command);
 		}
-		if (this.#options.readOnly && CHANGING_COMMANDS.has(command)) return this.#options.readOnly();
+		if (this.#refuses(command)) return this.#options.readOnly!();
 		switch (command) {
 			case 'right':
 				return this.#openDetails(this.cursorId);
@@ -674,6 +680,11 @@ export class VimStore {
 			case 'cancel':
 				return this.#setRegister(null);
 		}
+	}
+
+	/** On a device that can only view, `command` changes something, so it doesn't run. */
+	#refuses(command: Command): boolean {
+		return !!this.#options.readOnly && (this.#options.changing ?? CHANGING_COMMANDS).has(command);
 	}
 
 	/** `gg`: straight to the tab bar from the list (select mode ends). */

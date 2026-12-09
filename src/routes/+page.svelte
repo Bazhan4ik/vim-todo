@@ -2,7 +2,8 @@
 	// The main page. This file is the composition point: it creates the stores and wires
 	// features together. Tabs (`gt` / `gT`): the list, the tasks by due date (Upcoming),
 	// the job positions (Jobs), Markdown notes (Notes, `notesVim`) and the week's events (Calendar,
-	// `calendarVim`, its keys in ./calendar-commands.ts); the two task lists differ
+	// `calendarVim`, its keys in ./calendar-commands.ts; Enter shows an event's details beside
+	// its day); the two task lists differ
 	// only in their layout (see `Layout` in outline.ts). Jobs have their own list and vim
 	// cursor (`jobsVim`), with what its commands do in ./job-commands.ts. Importance colors the due dates in the list
 	// (`dueTone`) and its note goes into the details pane as a snippet; the vim cursor through cursorId/selectedIds/renamingId/draft; what each vim command
@@ -30,6 +31,8 @@
 	import { READ_ONLY_MESSAGE } from '#lib/features/devices/policy.ts';
 	import { EventsStore } from '#lib/features/events/events.store.svelte.ts';
 	import DeviceBanner from '#lib/features/devices/ui/DeviceBanner.svelte';
+	import { EventDetailsStore } from '#lib/features/event-details/event-details.store.svelte.ts';
+	import EventDetails from '#lib/features/event-details/ui/EventDetails.svelte';
 	import { ImportanceStore } from '#lib/features/importance/importance.store.svelte.ts';
 	import ImportanceNote from '#lib/features/importance/ui/ImportanceNote.svelte';
 	import { isEditable, jobDetailLines, type JobDetailLine } from '#lib/features/jobs/format.ts';
@@ -70,7 +73,7 @@
 	import { weekDays } from '#lib/features/week/week.ts';
 	import { WeekStore } from '#lib/features/week/week.store.svelte.ts';
 	import WeekView from '#lib/features/week/ui/WeekView.svelte';
-	import { calendarKeys, saveDraft } from './calendar-commands';
+	import { CALENDAR_CHANGING, calendarKeys, pickRow, saveDraft } from './calendar-commands';
 	import { jobActions, jobPaste } from './job-commands';
 	import { addSection, currentlyKeys, listActions, listPaste, renameSection } from './list-commands';
 	import Nav from './Nav.svelte';
@@ -92,6 +95,8 @@
 	// The Calendar tab's: the week shown (the day pane keeps today's and the next days').
 	const weekEvents = new EventsStore();
 	const week = new WeekStore({ screen: weekScreen(() => document.querySelector<HTMLElement>('[data-week-scroller]')) });
+	// Enter on one of the week's events: its details, beside its day.
+	const eventDetails = new EventDetailsStore(() => weekEvents.events);
 	const importance = new ImportanceStore();
 	// A due date is red when it's late or the task should be started now, amber when time is getting short.
 	function dueTone(task: Task): DueTone | null {
@@ -131,6 +136,7 @@
 		jobsVim.resetModes();
 		notesVim.resetModes();
 		week.reset();
+		eventDetails.close();
 		tab = next;
 		// Tasks and jobs have a cursor each: it stays on the tab bar if it was there, or in the list.
 		if (onTabs && !active.tabsFocused) active.run('to-tabs');
@@ -339,10 +345,19 @@
 
 	// The Calendar tab: a week of timetables, the cursor on one row of one day (`h` / `l`
 	// go from day to day, into the next or previous week; see ./calendar-commands.ts).
-	// Its events load when the tab opens and when the week changes.
-	const calendar = { week, events: weekEvents, tz: () => clock.tz, undo: () => undo() };
-	const calendarVim = new VimStore({ lines: () => [], keys: calendarKeys(calendar), switchTab, undo: () => undo(), readOnly });
+	// Its events load when the tab opens and when the week changes. With an event's
+	// details open (Enter), only the cursor's day is drawn, the details on its right.
+	const calendar = { week, events: weekEvents, details: eventDetails, tz: () => clock.tz, undo: () => undo() };
+	const calendarVim = new VimStore({
+		lines: () => [],
+		keys: calendarKeys(calendar),
+		changing: CALENDAR_CHANGING,
+		switchTab,
+		undo: () => undo(),
+		readOnly
+	});
 	const calendarDays = $derived(week.first ? weekDays(week.first, clock.tz) : []);
+	const shownDays = $derived(eventDetails.event ? calendarDays.filter((d) => d.date === week.cursor?.date) : calendarDays);
 	$effect(() => {
 		if (tab === 'calendar' && calendarDays.length) {
 			weekEvents.load(calendarDays[0].start, calendarDays[calendarDays.length - 1].end).catch(() => {});
@@ -415,27 +430,43 @@
 {/snippet}
 
 {#if tab === 'calendar'}
-	<!-- The week, as tall as the window under the tabs (its rows scroll inside it). -->
+	<!-- The week, as tall as the window under the tabs (its rows scroll inside it). With an
+	     event's details open (Enter), its day on the left and the details on the right. -->
 	<div class="calendar">
 		{@render top()}
-		<div class="week-pane">
-			{#if calendarDays.length && week.cursor}
-				<WeekView
-					days={calendarDays}
-					events={weekEvents.events}
-					tz={clock.tz}
-					now={clock.now}
-					cursor={week.cursor}
-					hideCursor={calendarVim.tabsFocused}
-					selection={week.selection}
-					draft={week.draft}
-					savedraft={saveDraft(calendar)}
-					ondraftdone={() => week.stopDraft()}
-					onpick={(cursor) => {
-						week.pick(cursor);
-						calendarVim.leaveTabs();
-					}}
-				/>
+		<div class="week-pane" class:open={eventDetails.event}>
+			<div class="week">
+				{#if shownDays.length && week.cursor}
+					<WeekView
+						days={shownDays}
+						events={weekEvents.events}
+						tz={clock.tz}
+						now={clock.now}
+						cursor={week.cursor}
+						hideCursor={calendarVim.tabsFocused}
+						selection={week.selection}
+						draft={week.draft}
+						savedraft={saveDraft(calendar)}
+						ondraftdone={() => week.stopDraft()}
+						onpick={(cursor) => {
+							pickRow(calendar)(cursor);
+							calendarVim.leaveTabs();
+						}}
+					/>
+				{/if}
+			</div>
+			{#if eventDetails.event}
+				<div class="event-pane">
+					<EventDetails
+						event={eventDetails.event}
+						tz={clock.tz}
+						cursorId={calendarVim.tabsFocused ? null : eventDetails.cursor}
+						onpick={(line) => {
+							eventDetails.pick(line);
+							calendarVim.leaveTabs();
+						}}
+					/>
+				</div>
 			{/if}
 		</div>
 	</div>
@@ -673,6 +704,21 @@
 		min-height: 0;
 		padding-bottom: 24px;
 	}
+	.week {
+		height: 100%;
+	}
+	/* An event's details open: its day as wide as the day pane on the List tab, the
+	   details in the rest. */
+	.week-pane.open {
+		display: grid;
+		grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+		grid-template-rows: minmax(0, 1fr);
+		gap: 40px;
+	}
+	.event-pane {
+		min-height: 0;
+		overflow-y: auto;
+	}
 	/* The events coming up: at the left edge of the screen (nothing around it is
 	   positioned, so `left` is from the page's edge), level with the list's first line (it
 	   stays where it would be, at the top of .list-body; the margin lines its text up with
@@ -748,6 +794,13 @@
 		.day-pane {
 			padding-right: 0;
 			border-right: 0;
+		}
+		/* An event's details take the place of its day. */
+		.week-pane.open {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.week-pane.open .week {
+			display: none;
 		}
 	}
 	.empty {
