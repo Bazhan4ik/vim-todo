@@ -73,7 +73,7 @@
 	import { weekDays } from '#lib/features/week/week.ts';
 	import { WeekStore } from '#lib/features/week/week.store.svelte.ts';
 	import WeekView from '#lib/features/week/ui/WeekView.svelte';
-	import { CALENDAR_CHANGING, calendarKeys, pickRow, saveDraft } from './calendar-commands';
+	import { CALENDAR_CHANGING, calendarKeys, editEventLine, pickRow, saveDraft } from './calendar-commands';
 	import { jobActions, jobPaste } from './job-commands';
 	import { addSection, currentlyKeys, listActions, listPaste, renameSection } from './list-commands';
 	import Nav from './Nav.svelte';
@@ -91,9 +91,10 @@
 	const notes = new NotesStore(data.notes);
 	// svelte-ignore state_referenced_locally
 	const currently = new CurrentlyStore(data.currently);
-	const events = new EventsStore();
-	// The Calendar tab's: the week shown (the day pane keeps today's and the next days').
-	const weekEvents = new EventsStore();
+	// The day pane's events, and the Calendar tab's (the week shown). A change saved through
+	// one (e.g. undone on the other tab) reloads the other, so neither shows it stale.
+	const events: EventsStore = new EventsStore({ onchange: () => void weekEvents.reload().catch(() => {}) });
+	const weekEvents: EventsStore = new EventsStore({ onchange: () => void events.reload().catch(() => {}) });
 	const week = new WeekStore({ screen: weekScreen(() => document.querySelector<HTMLElement>('[data-week-scroller]')) });
 	// Enter on one of the week's events: its details, beside its day.
 	const eventDetails = new EventDetailsStore(() => weekEvents.events);
@@ -226,13 +227,14 @@
 	const today = $derived(dateIn(clock.now ?? Date.now(), clock.tz));
 	const day = $derived(dayGrid(today, clock.tz));
 	const blocks = $derived(eventBlocks(day, events.events));
-	// The events loaded are today's and the next UPCOMING_DAYS', for the ones coming up:
-	// once the clock knows the timezone, again when the day changes, and when the List or
-	// Upcoming tab opens (the Calendar tab may have added some).
+	// The events loaded are today's and the next UPCOMING_DAYS', for the ones coming up,
+	// and the ones to display however far off (ticked in an event's details): once the
+	// clock knows the timezone, again when the day changes, and when the List or Upcoming
+	// tab opens (the Calendar tab may have added or changed some).
 	const clockStarted = $derived(clock.now !== null);
 	const showsDay = $derived(tab === 'list' || tab === 'upcoming');
 	$effect(() => {
-		if (clockStarted && showsDay) events.load(day.start, day.end + UPCOMING_DAYS * DAY).catch(() => {});
+		if (clockStarted && showsDay) events.load(day.start, day.end + UPCOMING_DAYS * DAY, { displayed: true }).catch(() => {});
 	});
 	// Listed left of the list while the day pane is closed.
 	const upcoming = $derived(clock.now === null ? [] : upcomingEvents(events.events, clock.now));
@@ -347,7 +349,7 @@
 	// go from day to day, into the next or previous week; see ./calendar-commands.ts).
 	// Its events load when the tab opens and when the week changes. With an event's
 	// details open (Enter), only the cursor's day is drawn, the details on its right.
-	const calendar = { week, events: weekEvents, details: eventDetails, tz: () => clock.tz, undo: () => undo() };
+	const calendar = { week, events: weekEvents, details: eventDetails, tz: () => clock.tz, undo: () => undo(), readOnly };
 	const calendarVim = new VimStore({
 		lines: () => [],
 		keys: calendarKeys(calendar),
@@ -461,10 +463,14 @@
 						event={eventDetails.event}
 						tz={clock.tz}
 						cursorId={calendarVim.tabsFocused ? null : eventDetails.cursor}
+						editingId={eventDetails.editing}
 						onpick={(line) => {
 							eventDetails.pick(line);
 							calendarVim.leaveTabs();
 						}}
+						onedit={editEventLine(calendar)}
+						onrename={(title) => eventDetails.event && weekEvents.rename(eventDetails.event.id, title)}
+						ondone={() => eventDetails.stopEditing()}
 					/>
 				</div>
 			{/if}

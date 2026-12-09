@@ -9,6 +9,11 @@ export interface CalendarEvent {
 	/** ISO instants; `end` is after `start`. */
 	start: string;
 	end: string;
+	/**
+	 * Listed with the events coming up on the List tab however far off it is (ticked in
+	 * its details), not only within the next days.
+	 */
+	display: boolean;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -16,9 +21,11 @@ export interface CalendarEvent {
 /** The longest an event can be. */
 export const MAX_EVENT_DAYS = 7;
 
+const titleSchema = z.string().trim().min(1).max(300);
+
 export const eventCreateSchema = z
 	.object({
-		title: z.string().trim().min(1).max(300),
+		title: titleSchema,
 		start: z.iso.datetime({ offset: true }),
 		end: z.iso.datetime({ offset: true })
 	})
@@ -30,7 +37,14 @@ export const eventCreateSchema = z
 
 export type EventCreate = z.infer<typeof eventCreateSchema>;
 
-/** `GET /api/events?from=&to=`: the events overlapping that span. */
+/** `PATCH /api/events/[id]`: a new title, or whether it is displayed; at least one. */
+export const eventUpdateSchema = z
+	.object({ title: titleSchema.optional(), display: z.boolean().optional() })
+	.refine(({ title, display }) => title !== undefined || display !== undefined, { message: 'Give a `title` or `display`.' });
+
+export type EventUpdate = z.infer<typeof eventUpdateSchema>;
+
+/** `GET /api/events?from=&to=`: the events overlapping that span (`&displayed=1`: and every displayed one after it). */
 export const eventRangeSchema = z
 	.object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }) })
 	.refine(({ from, to }) => Date.parse(to) > Date.parse(from), { message: '`to` must be after `from`.', path: ['to'] });

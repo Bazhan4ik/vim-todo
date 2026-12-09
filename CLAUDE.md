@@ -35,8 +35,8 @@ open its folder; to remove one, delete the folder and the few lines that referen
 | The task being worked on (Currently) | `features/currently/` | `types.ts` (`{ taskId, startedAt }`), `currently.server.ts` (kept as one setting), `currently.store.svelte.ts` (browser state; `start` / `stop` undoable, `replace` plain), `format.ts` (pure: "started 32 min ago", "finish in 18 min"), `ui/CurrentlyRow.svelte` (the line above the list) |
 | The day pane (today's timetable) | `features/day/` | `grid.ts` (pure: a day in the user's timezone as `SLOT_MINUTES` slots of real time, right on daylight-saving days; `slotAt`, `minutesIn`), `blocks.ts` (pure: events as blocks on that grid, overlapping ones side by side; `eventsBetween`), `next.ts` (pure: the events coming up, "in 25 min"), `ui/UpcomingEvents.svelte`, `ui/DayPane.svelte` (hour lines, events, the cursor or selection, the current-time line, a new event's title: `ui/EventDraft.svelte`). Knows events only as `{ id, title, start, end }` |
 | The week (the Calendar tab) | `features/week/` | `week.ts` (pure: seven days from `WEEK_STARTS_ON` as `ROWS` of `ROW_MINUTES` by the wall clock, the same for every day, so they line up on daylight-saving days; `weekDays`, `moveCursor`, `weekBlocks`: day/blocks.ts's blocks placed by the wall clock; `rangeInstants`: the time some rows cover), `screen.ts` (the rows' size, `ROW_PX`; which are in view, keeping the cursor in view, centring: measured from `[data-week-scroller]`), `week.store.svelte.ts` (the cursor: a date and a row, the week shown is the cursor's, `first`; select mode, which stays in the cursor's day; the rows `i` and `dd` apply to, `range`; the new event's rows, `draft`), `ui/WeekView.svelte` (the days given, the week's seven or one: their names, today's underlined, then the rows, scrolling inside it; drawn like `DayPane`, with its `EventDraft` for a new event's title). Uses only day/'s pure `grid.ts` and `blocks.ts` and `EventDraft`; knows nothing about keys |
-| An event's details (Enter on the Calendar tab) | `features/event-details/` | `format.ts` (pure: the pane's lines, `EVENT_LINES`: the title, then the date, time and length, each a label and a value, `eventFacts`; add a line there), `event-details.store.svelte.ts` (the event open, which closes by itself if it goes away, and the line the cursor is on), `ui/EventDetails.svelte` (drawn like a task's details; nothing is edited yet) |
-| Events (shown in the day pane) | `features/events/` | `types.ts` (an event is two instants, `start` / `end`, unlike a due date; zod), `events.repo.server.ts` (collection `events`), `events.store.svelte.ts` (the events of the span loaded: `load(from, to)`; `create` and `removeMany` undoable; deleted events go to a trash, purged after 30 days) |
+| An event's details (Enter on the Calendar tab) | `features/event-details/` | `format.ts` (pure: the pane's lines, `EVENT_LINES`: the title, the Display box, then the date, time and length, each a label and a value, `eventFacts`; add a line there), `event-details.store.svelte.ts` (the event open, which closes by itself if it goes away, the line the cursor is on and the one being edited), `ui/EventDetails.svelte` (drawn like a task's details; the title typed over with the tasks' `RenameInput`) |
+| Events (shown in the day pane) | `features/events/` | `types.ts` (an event is two instants, `start` / `end`, unlike a due date, a title and `display`: listed with the events coming up however far off; zod), `events.repo.server.ts` (collection `events`), `events.store.svelte.ts` (the events of the span loaded: `load(from, to, { displayed })`, which adds every displayed one after `from`; `create`, `rename`, `setDisplay` and `removeMany` undoable; `onchange` after any change saved; deleted events go to a trash, purged after 30 days) |
 | Light / dark theme | `features/theme/` | `theme.ts` (the `theme` cookie, per device; `applyTheme`), `ui/ThemeSettings.svelte` (settings). `hooks.server.ts` writes it into `app.html`'s `%theme%` (`<html data-theme>`), so there is no flash; the colors are the tokens in `app.css` |
 | Trusted devices (everyone else can only view) | `features/devices/` | `policy.ts` (the read-only message, /trust attempts), `trust.server.ts` (cookie: an HMAC of `TRUST_KEY`), `guard.server.ts` (`guard(event)`: 403 unless trusted), `ui/` |
 
@@ -71,12 +71,15 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   the events taking some of that time to the trash; `u`; `k` on the top row and `gg` go to
   the tab bar; Enter: the details of the event on the cursor's row, `features/event-details/`,
   with only that day drawn on the left, as wide as the day pane (`shownDays`), and the
-  details on its right; there `j` / `k`, `gg` / `G` move over its lines, `h` or Esc close
-  them, and a click on a row shows the event there or closes them, `pickRow`). Enter
-  changes nothing there, so its VimStore gets `changing: CALENDAR_CHANGING` (`i`, `dd`)
-  for `readOnly`. It loads its own `EventsStore` (`weekEvents`: the week shown, when the tab
-  opens and when the week changes); the day pane's loads again when List or Upcoming opens,
-  so events added on the Calendar show there. Jobs is its own list
+  details on its right; there `j` / `k`, `gg` / `G` move over its lines, `i` or Enter (or a
+  click) edit one, `editEventLine`: the title is typed over, Enter saves it, Esc cancels; the
+  Display box ticks or unticks; `h` or Esc close them, and a click on a row shows the event
+  there or closes them, `pickRow`). Enter only opens the details, so its VimStore gets
+  `changing: CALENDAR_CHANGING` (`i`, `dd`) for `readOnly`; `editEventLine` refuses itself.
+  It loads its own `EventsStore` (`weekEvents`: the week shown, when the tab opens and when
+  the week changes); the day pane's loads again when List or Upcoming opens, so events
+  added on the Calendar show there, and a change saved through either store reloads the
+  other (`onchange`), e.g. one undone on the other tab. Jobs is its own list
   (`JobList`) with its own `VimStore` (`jobsVim`, commands in `src/routes/job-commands.ts`);
   `active` is the one the keys drive, and `setTab` keeps the cursor on the tab bar (or in
   the list) when it switches between them. Notes is a third list (`NoteList`, `notesVim`,
@@ -152,11 +155,12 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   `gg` / `G` (with a count: that slot), `H` / `M` / `L`, `zz`, `v` (select slots, Esc
   stops), `i` (a new event over the selection or the cursor's slot: type its title, Enter
   saves it, `saveEvent` in +page.svelte), `dd` (the events taking some of that time go to
-  the trash), `u`. The page loads today's events and the next `UPCOMING_DAYS`' (next.ts)
-  when the clock starts and when the day changes. Clicking a list line closes it. While
-  it is closed, the next `UPCOMING_SHOWN` events are listed small at the left edge of the
-  screen, level with the list's first line ("Standup: in 25 min"; `.upcoming`, only where
-  there is room).
+  the trash), `u`. The page loads today's events and the next `UPCOMING_DAYS`' (next.ts),
+  and every displayed one after them (`display`, ticked in an event's details), when the
+  clock starts and when the day changes. Clicking a list line closes it. While it is
+  closed, the next `UPCOMING_SHOWN` events, and every displayed one however far off, are
+  listed small at the left edge of the screen, level with the list's first line
+  ("Standup: in 25 min"; `.upcoming`, only where there is room).
 - **Details pane** (`l` on a task or subtask, `h` back): `+page.svelte` splits into the list and
   `TaskDetails` (title, then each property). `VimStore`'s `details` option says which
   lines can open, what lines the pane has (`detailLines`) and what `dd` does there
@@ -181,7 +185,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 | `GET/POST /api/tasks`, `PATCH/DELETE /api/tasks/[id]`, `POST /api/tasks/[id]/restore`, `POST /api/tasks/reorder`, `POST /api/tasks/nest`, `POST /api/tasks/unnest`, `POST /api/tasks/delete` (bulk), `POST /api/tasks/restore` (bulk), `POST /api/tasks/discard` (remove for good: undo of creating) | tasks (nest = tasks become subtasks of another; unnest = the reverse) |
 | `GET/POST /api/categories` (POST takes `after` + `taskIds` to insert and split a section), `PATCH/DELETE /api/categories/[id]` (`?tasks=delete` also trashes its tasks), `POST /api/categories/reorder`, `POST /api/categories/restore` (Undo) | categories |
 | `GET/POST /api/currently` (`{ current: { taskId, startedAt } }`, null = none) | the task being worked on |
-| `GET /api/events?from=&to=` (ISO; the events overlapping that span), `POST /api/events` (`{ title, start, end }`), `POST /api/events/delete` (to the trash), `POST /api/events/restore` (Undo), `DELETE /api/events/[id]` (for good: undo of creating) | events |
+| `GET /api/events?from=&to=` (ISO; the events overlapping that span; `&displayed=1`: and every displayed one after `from`), `POST /api/events` (`{ title, start, end }`), `PATCH /api/events/[id]` (`{ title?, display? }`), `POST /api/events/delete` (to the trash), `POST /api/events/restore` (Undo), `DELETE /api/events/[id]` (for good: undo of creating) | events |
 | `GET /api/importance?tz=` | importance report for all open tasks |
 | `GET /api/calendar/connect`, `GET /api/calendar/callback`, `POST /api/calendar/disconnect` | Google OAuth |
 | `GET/POST /api/jobs` (POST: a job of your own), `GET/PATCH /api/jobs/[id]` (GET adds the posting's full text), `POST /api/jobs/delete`, `POST /api/jobs/restore`, `POST /api/jobs/discard` (only jobs you added), `POST /api/jobs/reorder` | jobs |

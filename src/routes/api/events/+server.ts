@@ -8,7 +8,9 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async ({ url }) => {
 	const range = eventRangeSchema.safeParse({ from: url.searchParams.get('from'), to: url.searchParams.get('to') });
 	if (!range.success) error(400, { message: 'Give `from` and `to` as ISO times, `to` after `from`.', code: 'invalid' });
-	return json(await listEvents(new Date(range.data.from), new Date(range.data.to)));
+	// `&displayed=1`: also every event to display after `from`, however far off (the List tab's events coming up).
+	const displayed = url.searchParams.get('displayed') === '1';
+	return json(await listEvents(new Date(range.data.from), new Date(range.data.to), { displayed }));
 };
 
 export const POST: RequestHandler = async (event) => {

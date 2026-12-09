@@ -27,6 +27,13 @@ describe('upcomingEvents', () => {
 		expect(ids(upcomingEvents(events, at('08:00'), 1))).toEqual(['now']);
 	});
 
+	it('also lists every one to display, however far down', () => {
+		const far = { ...event('far', '23:00', '23:30'), display: true };
+		const soonDisplayed = { ...event('soon', '10:30', '10:45'), display: true };
+		expect(ids(upcomingEvents([...events, far], at('08:00')))).toEqual(['now', 'soon', 'later', 'far']);
+		expect(ids(upcomingEvents([events[0], events[1], soonDisplayed, far], at('08:00'), 1))).toEqual(['now', 'soon', 'far']);
+	});
+
 	it('is empty when nothing is coming up', () => {
 		expect(upcomingEvents(events, at('18:00'))).toEqual([]);
 		expect(upcomingEvents([], at('08:00'))).toEqual([]);

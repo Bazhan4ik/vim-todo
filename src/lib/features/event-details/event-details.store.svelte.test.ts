@@ -4,7 +4,7 @@ import { EventDetailsStore } from './event-details.store.svelte';
 
 function event(id: string): CalendarEvent {
 	const at = '2026-12-09T19:00:00.000Z';
-	return { id, title: id, start: at, end: '2026-12-09T20:00:00.000Z', createdAt: at, updatedAt: at };
+	return { id, title: id, start: at, end: '2026-12-09T20:00:00.000Z', display: false, createdAt: at, updatedAt: at };
 }
 
 function setup() {
@@ -28,14 +28,14 @@ describe('EventDetailsStore', () => {
 	it('moves over the lines, stopping at either end', () => {
 		const { details } = setup();
 		details.open('a');
-		details.move(2);
+		details.move(3);
 		expect(details.cursor).toBe('time');
 		details.move(5);
 		expect(details.cursor).toBe('length');
 		details.move(-9);
 		expect(details.cursor).toBe('title');
 		details.toLine(2);
-		expect(details.cursor).toBe('date');
+		expect(details.cursor).toBe('display');
 		details.toLine(99);
 		expect(details.cursor).toBe('length');
 		details.pick('time');
@@ -47,9 +47,26 @@ describe('EventDetailsStore', () => {
 		details.open('a');
 		details.move(1);
 		details.open('a');
-		expect(details.cursor).toBe('date');
+		expect(details.cursor).toBe('display');
 		details.open('b');
 		expect(details.cursor).toBe('title');
+	});
+
+	it('edits a line until done, or until it closes or shows another event', () => {
+		const { details } = setup();
+		details.open('a');
+		details.move(2);
+		details.edit('title');
+		expect(details.cursor).toBe('title');
+		expect(details.editing).toBe('title');
+		details.stopEditing();
+		expect(details.editing).toBeNull();
+		details.edit('title');
+		details.open('b');
+		expect(details.editing).toBeNull();
+		details.edit('title');
+		details.close();
+		expect(details.editing).toBeNull();
 	});
 
 	it('closes by itself when its event goes away', () => {

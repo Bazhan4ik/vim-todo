@@ -1,6 +1,6 @@
 // Browser state for an event's details pane (Enter on the Calendar tab): which event is
-// open and the line the cursor is on (EVENT_LINES). Knows nothing about keys (see
-// src/routes/calendar-commands.ts) or the week.
+// open, the line the cursor is on (EVENT_LINES) and the one being edited (the title).
+// Knows nothing about keys (see src/routes/calendar-commands.ts) or the week.
 import type { CalendarEvent } from '#lib/features/events/types.ts';
 import { EVENT_LINES, type EventLine } from './format';
 
@@ -16,6 +16,8 @@ export class EventDetailsStore {
 	});
 	/** The line the cursor is on, while they are open. */
 	cursor = $derived<EventLine | null>(this.event ? EVENT_LINES[this.#line] : null);
+	/** The line being typed over (`i` on the title); null when none is. */
+	editing = $state<EventLine | null>(null);
 
 	/** `events`: the events that can be opened (those loaded). */
 	constructor(events: () => readonly CalendarEvent[]) {
@@ -24,12 +26,27 @@ export class EventDetailsStore {
 
 	/** Shows event `id`'s details, the cursor on its title (where it was, if they are its already). */
 	open(id: string) {
-		if (id !== this.#openedId) this.#line = 0;
+		if (id !== this.#openedId) {
+			this.#line = 0;
+			this.editing = null;
+		}
 		this.#openedId = id;
 	}
 
 	close() {
 		this.#openedId = null;
+		this.editing = null;
+	}
+
+	/** Starts typing over `line` (the cursor goes there). */
+	edit(line: EventLine) {
+		this.pick(line);
+		this.editing = line;
+	}
+
+	/** Editing ended (saved or cancelled). */
+	stopEditing() {
+		this.editing = null;
 	}
 
 	/** `j` / `k`: `by` lines down (up when negative), stopping at the first and the last. */

@@ -6,11 +6,11 @@
 // cursor's row (Enter saves it: `saveDraft`), `dd` sends the events taking some of that
 // time to the trash, `u` undoes. `k` on the top row and `gg` go up to the tab bar. Enter
 // opens the details of the event on the cursor's row (features/event-details/; the week
-// shrinks to that day), where the keys move over its lines until `h` or Esc closes them.
-// Other keys do nothing there yet.
+// shrinks to that day), where the keys move over its lines and `i` or Enter edits one
+// (`editEventLine`) until `h` or Esc closes them. Other keys do nothing there yet.
 import { eventsBetween } from '#lib/features/day/blocks.ts';
 import type { EventDetailsStore } from '#lib/features/event-details/event-details.store.svelte.ts';
-import { EVENT_LINES } from '#lib/features/event-details/format.ts';
+import { EVENT_LINES, type EventLine } from '#lib/features/event-details/format.ts';
 import type { EventsStore } from '#lib/features/events/events.store.svelte.ts';
 import type { Command } from '#lib/features/vim/keymap.ts';
 import { rangeInstants, type WeekCursor } from '#lib/features/week/week.ts';
@@ -24,11 +24,14 @@ export interface CalendarContext {
 	details: EventDetailsStore;
 	tz: () => string;
 	undo: () => unknown;
+	/** Set on a device that can only view: called instead of a change (see VimOptions). */
+	readOnly?: () => void;
 }
 
 /**
  * The keys that change something here, refused on a device that can only view (the
- * calendar VimStore's `changing`): Enter only opens an event's details.
+ * calendar VimStore's `changing`). Not Enter, which opens an event's details; in them it
+ * can change the event, which `editEventLine` refuses itself.
  */
 export const CALENDAR_CHANGING: ReadonlySet<Command> = new Set<Command>(['edit', 'delete']);
 
@@ -94,10 +97,12 @@ export function calendarKeys(context: CalendarContext) {
 
 /**
  * Keys while an event's details are open: `j` / `k` move over its lines (with a count,
- * that many), `gg` / `G` to the first / last (`2G` to the second), `h` or Esc close them,
- * `u` undoes. The week's cursor stays where it was.
+ * that many), `gg` / `G` to the first / last (`2G` to the second), `i` or Enter edit the
+ * cursor's (`editEventLine`), `h` or Esc close them, `u` undoes. The week's cursor stays
+ * where it was.
  */
-function detailsKeys({ details, undo }: CalendarContext, command: Command, count?: number) {
+function detailsKeys(context: CalendarContext, command: Command, count?: number) {
+	const { details, undo } = context;
 	switch (command) {
 		case 'down':
 			return details.move(count ?? 1);
@@ -107,6 +112,10 @@ function detailsKeys({ details, undo }: CalendarContext, command: Command, count
 			return details.toLine(count ?? 1);
 		case 'bottom':
 			return details.toLine(count ?? EVENT_LINES.length);
+		case 'edit':
+		case 'toggle':
+			if (details.cursor) editEventLine(context)(details.cursor);
+			return;
 		case 'left':
 		case 'cancel':
 			return details.close();
@@ -114,6 +123,23 @@ function detailsKeys({ details, undo }: CalendarContext, command: Command, count
 			undo();
 			return;
 	}
+}
+
+/**
+ * `i` or Enter on a line of an event's details, or a click on it: the title is typed over
+ * (Enter saves it), the Display box is ticked or unticked (each undoable); the other lines
+ * change nothing yet.
+ */
+export function editEventLine({ details, events, readOnly }: CalendarContext) {
+	return (line: EventLine) => {
+		const event = details.event;
+		if (!event) return;
+		details.pick(line);
+		if (line !== 'title' && line !== 'display') return;
+		if (readOnly) return readOnly();
+		if (line === 'title') details.edit('title');
+		else void events.setDisplay(event.id, !event.display);
+	};
 }
 
 /**

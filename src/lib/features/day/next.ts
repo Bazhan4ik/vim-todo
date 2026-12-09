@@ -2,22 +2,30 @@
 import { DAY, HOUR, MINUTE } from '#lib/core/time.ts';
 import type { DayEvent } from './blocks';
 
-/** How far ahead the page loads events, so the next ones are found even if they aren't today. */
+/**
+ * How far ahead the page loads events, so the next ones are found even if they aren't
+ * today (and the ones to display, however far off).
+ */
 export const UPCOMING_DAYS = 7;
 
-/** How many coming-up events are listed. */
+/** How many coming-up events are listed, besides the ones to display. */
 export const UPCOMING_SHOWN = 3;
 
 /**
- * The first `limit` events to start after `now` (ms), soonest first; of two starting
+ * The events to start after `now` (ms), soonest first: the first `limit`, and every one
+ * to display (`display`, ticked in its details) however far down. Of two starting
  * together, the one first in `events`. One that has started isn't coming up any more.
  */
-export function upcomingEvents<E extends DayEvent>(events: readonly E[], now: number, limit = UPCOMING_SHOWN): E[] {
+export function upcomingEvents<E extends DayEvent & { display?: boolean }>(
+	events: readonly E[],
+	now: number,
+	limit = UPCOMING_SHOWN
+): E[] {
 	return events
 		.map((event) => ({ event, start: Date.parse(event.start) }))
 		.filter(({ start }) => start > now)
 		.sort((a, b) => a.start - b.start)
-		.slice(0, limit)
+		.filter(({ event }, i) => i < limit || event.display)
 		.map(({ event }) => event);
 }
 

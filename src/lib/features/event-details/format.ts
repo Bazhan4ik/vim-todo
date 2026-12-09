@@ -1,15 +1,16 @@
-// What an event's details pane shows (Enter on the Calendar tab): its title, then one line
-// per fact about it, each a label and a value. Pure, so it can be unit-tested. To show
-// something more, add a line to EVENT_LINES, its label and its value in `eventFacts`.
+// What an event's details pane shows (Enter on the Calendar tab): its title, whether it is
+// displayed with the events coming up on the List tab (a box), then one line per fact
+// about it, each a label and a value. Pure, so it can be unit-tested. To show something
+// more, add a line to EVENT_LINES, its label and its value in `eventFacts`.
 import { formatClock, formatDuration, MINUTE } from '#lib/core/time.ts';
 import type { DayEvent } from '#lib/features/day/blocks.ts';
 import { dateIn, formatLongDate } from '#lib/features/day/grid.ts';
 
 /** The pane's lines, top to bottom (the cursor moves over them). */
-export const EVENT_LINES = ['title', 'date', 'time', 'length'] as const;
+export const EVENT_LINES = ['title', 'display', 'date', 'time', 'length'] as const;
 export type EventLine = (typeof EVENT_LINES)[number];
-/** The lines with a label and a value: all but the title. */
-export type FactLine = Exclude<EventLine, 'title'>;
+/** The lines with a label and a value: all but the title and the box. */
+export type FactLine = Exclude<EventLine, 'title' | 'display'>;
 
 export const FACT_LABELS: Record<FactLine, string> = {
 	date: 'Date',
