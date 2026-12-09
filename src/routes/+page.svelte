@@ -21,6 +21,8 @@
 	import { DAY, MINUTE } from '#lib/core/time.ts';
 	import Tabs from '#lib/core/ui/Tabs.svelte';
 	import { CategoriesStore } from '#lib/features/categories/categories.store.svelte.ts';
+	import type { Command } from '#lib/features/commands/commands.ts';
+	import CommandLine from '#lib/features/commands/ui/CommandLine.svelte';
 	import { CurrentlyStore } from '#lib/features/currently/currently.store.svelte.ts';
 	import CurrentlyRow from '#lib/features/currently/ui/CurrentlyRow.svelte';
 	import { eventBlocks, eventsBetween } from '#lib/features/day/blocks.ts';
@@ -149,6 +151,9 @@
 		const index = SHOWN_TABS.findIndex((t) => t.id === tab);
 		setTab(SHOWN_TABS[(index + delta + SHOWN_TABS.length) % SHOWN_TABS.length].id);
 	}
+
+	// Typed after `:` (features/commands/): `:list`, `:notes`, ... open that tab.
+	const COMMANDS: Command[] = SHOWN_TABS.map((t) => ({ name: t.id, run: () => setTab(t.id) }));
 
 	// The list as sections and lines (see outline.ts). `fullView` has everything, laid out
 	// as the list; `view` is what is on screen in the current tab's layout, minus what is
@@ -414,6 +419,7 @@
 
 <VimKeys vim={active} />
 <VimStatus vim={active} />
+<CommandLine commands={COMMANDS} />
 
 <!-- In place of the layout's header: the tabs, then the nav. It is the top of the list's
      column, so it is as wide as the list and stays above it when a pane opens beside it. -->
