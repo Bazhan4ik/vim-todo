@@ -54,9 +54,9 @@
 		display: flex;
 		align-items: flex-start;
 		gap: 10px;
-		padding: 9px 12px;
+		padding: calc((var(--line) - 1.5em) / 2) 12px;
 		background: var(--cursor-row);
-		border-radius: var(--radius);
+		border-radius: var(--line-radius);
 	}
 	.check {
 		margin-top: 2.5px;

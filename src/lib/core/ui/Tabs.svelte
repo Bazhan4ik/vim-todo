@@ -1,5 +1,5 @@
 <script lang="ts" generics="Id extends string">
-	// A row of tabs: the active one on black. Only the bar: the page shows what belongs to
+	// A row of tabs: the active one filled with the text color. Only the bar: the page shows what belongs to
 	// the active tab.
 	let {
 		tabs,
@@ -36,20 +36,20 @@
 	.tabs {
 		display: inline-flex;
 		gap: 2px;
-		padding: 3px;
-		border-radius: 10px;
+		border-radius: var(--line-radius);
 	}
 	.tabs.focused {
 		background: var(--cursor-row);
 	}
 	button {
-		padding: 4px 12px;
+		padding: 0 10px;
 		border: 0;
-		border-radius: 7px;
+		border-radius: var(--line-radius);
 		background: none;
 		font: inherit;
 		font-size: 13.5px;
 		font-weight: 500;
+		line-height: var(--line);
 		color: var(--text-2);
 		cursor: pointer;
 	}

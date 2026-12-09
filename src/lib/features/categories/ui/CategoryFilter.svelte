@@ -52,7 +52,7 @@
 	button.active {
 		background: var(--text);
 		border-color: var(--text);
-		color: #fff;
+		color: var(--on-text);
 	}
 	.count {
 		margin-left: 2px;

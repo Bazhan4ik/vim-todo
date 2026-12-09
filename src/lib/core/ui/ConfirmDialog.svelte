@@ -60,7 +60,7 @@
 		color: var(--text);
 	}
 	dialog::backdrop {
-		background: rgb(0 0 0 / 0.18);
+		background: var(--backdrop);
 	}
 	h2 {
 		font-size: 15px;
@@ -81,7 +81,7 @@
 		outline: none;
 		background: var(--text);
 		border-color: var(--text);
-		color: #fff;
+		color: var(--on-text);
 	}
 	.button.danger:focus {
 		background: var(--danger);

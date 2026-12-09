@@ -235,7 +235,7 @@
 	.event {
 		position: absolute;
 		padding: 3px 6px;
-		border: 1px solid #fff;
+		border: 1px solid var(--bg);
 		border-radius: 5px;
 		background: var(--event);
 		overflow: hidden;
@@ -247,13 +247,14 @@
 		display: block;
 		overflow-wrap: anywhere;
 	}
-	/* Multiplied, so the cursor (or selection) still shows over an event's gray. */
+	/* Blended (darker on light, lighter on dark), so the cursor or selection still shows
+	   over an event's gray. */
 	.mark {
 		position: absolute;
 		left: 0;
 		right: 0;
 		background: var(--cursor-row);
-		mix-blend-mode: multiply;
+		mix-blend-mode: var(--mark-blend);
 	}
 	.mark.selected {
 		background: var(--selected-row);

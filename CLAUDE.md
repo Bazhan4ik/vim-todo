@@ -36,6 +36,7 @@ open its folder; to remove one, delete the folder and the few lines that referen
 | The day pane (today's timetable) | `features/day/` | `grid.ts` (pure: a day in the user's timezone as `SLOT_MINUTES` slots of real time, right on daylight-saving days; `slotAt`, `minutesIn`), `blocks.ts` (pure: events as blocks on that grid, overlapping ones side by side; `eventsBetween`), `next.ts` (pure: the events coming up, "in 25 min"), `ui/UpcomingEvents.svelte`, `ui/DayPane.svelte` (hour lines, events, the cursor or selection, the current-time line, a new event's title: `ui/EventDraft.svelte`). Knows events only as `{ id, title, start, end }` |
 | The week (the Calendar tab) | `features/week/` | `week.ts` (pure: seven days from `WEEK_STARTS_ON` as `ROWS` of `ROW_MINUTES` by the wall clock, the same for every day, so they line up on daylight-saving days; `weekDays`, `moveCursor`, `weekBlocks`: day/blocks.ts's blocks placed by the wall clock; `rangeInstants`: the time some rows cover), `screen.ts` (the rows' size, `ROW_PX`; which are in view, keeping the cursor in view, centring: measured from `[data-week-scroller]`), `week.store.svelte.ts` (the cursor: a date and a row, the week shown is the cursor's, `first`; select mode, which stays in the cursor's day; the rows `i` and `dd` apply to, `range`; the new event's rows, `draft`), `ui/WeekView.svelte` (the days' names, today's underlined, then the rows, scrolling inside it; drawn like `DayPane`, with its `EventDraft` for a new event's title). Uses only day/'s pure `grid.ts` and `blocks.ts` and `EventDraft`; knows nothing about keys |
 | Events (shown in the day pane) | `features/events/` | `types.ts` (an event is two instants, `start` / `end`, unlike a due date; zod), `events.repo.server.ts` (collection `events`), `events.store.svelte.ts` (the events of the span loaded: `load(from, to)`; `create` and `removeMany` undoable; deleted events go to a trash, purged after 30 days) |
+| Light / dark theme | `features/theme/` | `theme.ts` (the `theme` cookie, per device; `applyTheme`), `ui/ThemeSettings.svelte` (settings). `hooks.server.ts` writes it into `app.html`'s `%theme%` (`<html data-theme>`), so there is no flash; the colors are the tokens in `app.css` |
 | Trusted devices (everyone else can only view) | `features/devices/` | `policy.ts` (the read-only message, /trust attempts), `trust.server.ts` (cookie: an HMAC of `TRUST_KEY`), `guard.server.ts` (`guard(event)`: 403 unless trusted), `ui/` |
 
 Shared infrastructure is in `src/lib/core/`: `db.server.ts` (the one Mongo connection,
@@ -165,7 +166,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 - `src/routes/settings/+page.svelte` + `+page.server.ts`: one section per feature.
 - `src/lib/features/claude/context.server.ts`: reads tasks, categories and importance.
 - `src/lib/features/importance/importance.server.ts`: reads calendar busy times.
-- `src/hooks.server.ts`: sets `locals.device` from the trust cookie.
+- `src/hooks.server.ts`: sets `locals.device` from the trust cookie, and `<html data-theme>` from the theme cookie.
 
 ### HTTP surface
 
@@ -207,7 +208,8 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   the instant with `dueInstant(date, time, tz)` (no time = 23:59) where one is needed.
 - Keep pure logic (engine, search, time) free of imports from DB or network so it stays
   unit-testable; put tests next to the file as `*.test.ts`.
-- UI: light theme, no gradients, no icon library, Inter. Reuse the classes in `app.css`.
+- UI: light and dark themes (soft dark: charcoal, off-white text), no gradients, no icon library, Inter. Reuse the classes in `app.css`, and use only its color tokens (never literal
+  colors), so both themes work; a new token needs a value in both `:root` and `:root[data-theme='dark']`.
 
 ## Adding a feature
 

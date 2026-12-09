@@ -114,9 +114,13 @@
 	] as const;
 	type Tab = (typeof TABS)[number]['id'];
 
+	// Jobs and Notes are only in the bar on a trusted device.
+	// svelte-ignore state_referenced_locally
+	const SHOWN_TABS = TABS.filter((t) => data.device.trusted || (t.id !== 'jobs' && t.id !== 'notes'));
+
 	// The tab is in the URL (?tab=upcoming) so a reload stays on it.
 	const asked = page.url.searchParams.get('tab');
-	let tab = $state<Tab>(TABS.find((t) => t.id === asked)?.id ?? 'list');
+	let tab = $state<Tab>(SHOWN_TABS.find((t) => t.id === asked)?.id ?? 'list');
 	// The calendar shows no list; the list's layout stays underneath so the cursor keeps its place.
 	const layout = $derived(tab === 'upcoming' ? DATE_LAYOUT : LIST_LAYOUT);
 
@@ -135,8 +139,8 @@
 	}
 
 	function switchTab(delta: 1 | -1) {
-		const index = TABS.findIndex((t) => t.id === tab);
-		setTab(TABS[(index + delta + TABS.length) % TABS.length].id);
+		const index = SHOWN_TABS.findIndex((t) => t.id === tab);
+		setTab(SHOWN_TABS[(index + delta + SHOWN_TABS.length) % SHOWN_TABS.length].id);
 	}
 
 	// The list as sections and lines (see outline.ts). `fullView` has everything, laid out
@@ -399,7 +403,7 @@
 {#snippet top()}
 	<header class="top">
 		<Tabs
-			tabs={TABS}
+			tabs={SHOWN_TABS}
 			active={tab}
 			onselect={setTab}
 			focused={active.tabsFocused}
@@ -678,7 +682,7 @@
 		position: absolute;
 		left: 24px;
 		width: calc((100vw - 720px) / 2 - 72px);
-		margin-top: 11px;
+		margin-top: calc((var(--line) - 21px) / 2 + 2px);
 	}
 	.split.open .upcoming {
 		width: calc((100vw - 1200px) / 2 - 72px);

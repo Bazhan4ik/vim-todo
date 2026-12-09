@@ -38,7 +38,7 @@
 		gap: 16px;
 		padding: 10px 14px;
 		background: var(--text);
-		color: #fff;
+		color: var(--on-text);
 		border-radius: var(--radius);
 		font-size: 13px;
 		line-height: 1.4;
@@ -48,7 +48,7 @@
 	}
 	button {
 		flex: none;
-		color: #fff;
+		color: var(--on-text);
 		font-weight: 600;
 		text-decoration: underline;
 		text-underline-offset: 2px;
