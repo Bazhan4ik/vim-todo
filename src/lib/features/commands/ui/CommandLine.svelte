@@ -106,9 +106,11 @@
 		background: var(--backdrop);
 		backdrop-filter: blur(3px);
 	}
+	/* Centred, not by baseline: with nothing typed the suggestion has no text, hence no
+	   baseline, and the colon would drop below the input's. */
 	.line {
 		display: flex;
-		align-items: baseline;
+		align-items: center;
 		gap: 4px;
 		padding: 10px 14px;
 		font-size: 15px;
