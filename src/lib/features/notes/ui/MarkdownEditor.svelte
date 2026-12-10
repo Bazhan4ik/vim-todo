@@ -13,7 +13,7 @@
 <script lang="ts">
 	// A Markdown text editor with vim keys (CodeMirror 6 + @replit/codemirror-vim): normal,
 	// insert and visual mode, the mode shown under the text; Ctrl+C leaves insert mode as
-	// Esc does (vim's own mapping). The Markdown is shown formatted, its signs hidden away
+	// Esc does (vim's own mapping); Tab types a tab instead of leaving the editor. The Markdown is shown formatted, its signs hidden away
 	// from the cursor (live-preview.ts); the text stays plain Markdown.
 	//
 	// Ways out, for the page to act on: Esc in normal mode (`onblur`), a plain `k` on the
@@ -21,10 +21,10 @@
 	//
 	// Knows nothing about notes: it shows `value` while not focused, and reports changes
 	// through `oninput`.
-	import { history } from '@codemirror/commands';
+	import { history, insertTab } from '@codemirror/commands';
 	import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 	import { Annotation, EditorState } from '@codemirror/state';
-	import { drawSelection, EditorView } from '@codemirror/view';
+	import { drawSelection, EditorView, keymap } from '@codemirror/view';
 	import { getCM, vim } from '@replit/codemirror-vim';
 	import { untrack } from 'svelte';
 	import { livePreview } from './live-preview';
@@ -75,6 +75,17 @@
 						extensions: [
 							// First, so its keys come before the others (see its README).
 							vim({ status: true }),
+							// Vim has no Tab, which would move the focus out of the editor: it types a
+							// tab in insert mode, and does nothing in the other modes.
+							keymap.of([
+								{
+									key: 'Tab',
+									run: (view) => {
+										if (getCM(view)?.state.vim?.insertMode) insertTab(view);
+										return true;
+									}
+								}
+							]),
 							history(),
 							drawSelection(),
 							markdown({ base: markdownLanguage }),
