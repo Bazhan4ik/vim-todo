@@ -37,6 +37,13 @@ describe('findCommand', () => {
 		expect(findCommand(commands, '  Notes ')?.name).toBe('notes');
 	});
 
+	it('finds a command by an alias too', () => {
+		const noh = { name: 'nohlsearch', aliases: ['noh'], run: () => {} };
+		expect(findCommand([...commands, noh], 'noh')).toBe(noh);
+		expect(findCommand([...commands, noh], 'nohlsearch')).toBe(noh);
+		expect(findCommand([...commands, noh], 'no')).toBeNull();
+	});
+
 	it('runs nothing for part of a name', () => {
 		expect(findCommand(commands, 'li')).toBeNull();
 		expect(findCommand(commands, '')).toBeNull();

@@ -11,7 +11,8 @@
 	// and remembered in a cookie (vim/folds.ts). The task being worked on (`f`) shows
 	// above the List tab's list as the Currently line, a vim `header` line without a
 	// number. `h` from the list opens today's timetable on the left (the day pane, `l`
-	// closes it). Feature logic lives in src/lib/features/*.
+	// closes it). `/` searches the list tabs' titles and tags (features/search/; `n` / `N`), one
+	// search for all of them. Feature logic lives in src/lib/features/*.
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -43,18 +44,22 @@
 	import JobList from '#lib/features/jobs/ui/JobList.svelte';
 	import {
 		buildJobView,
+		jobLineTexts,
 		pastePlan as jobPastePlan,
 		registerFrom as jobRegisterFrom,
 		registerLines as jobRegisterLines,
 		type JobView
 	} from '#lib/features/jobs/view.ts';
-	import { NOTE_LINES } from '#lib/features/notes/format.ts';
+	import { NOTE_LINES, noteTitle } from '#lib/features/notes/format.ts';
 	import { NotesStore } from '#lib/features/notes/notes.store.svelte.ts';
 	import NoteEditor from '#lib/features/notes/ui/NoteEditor.svelte';
 	import NoteList from '#lib/features/notes/ui/NoteList.svelte';
+	import { SearchStore, type SearchList } from '#lib/features/search/search.store.svelte.ts';
+	import SearchBar from '#lib/features/search/ui/SearchBar.svelte';
 	import { DATE_LAYOUT } from '#lib/features/tasks/by-date.ts';
 	import {
 		buildView,
+		lineTexts,
 		LIST_LAYOUT,
 		registerFrom,
 		registerLines,
@@ -70,7 +75,6 @@
 	import { elementScreen, windowScreen } from '#lib/features/vim/screen.ts';
 	import { VimStore } from '#lib/features/vim/vim.store.svelte.ts';
 	import VimKeys from '#lib/features/vim/ui/VimKeys.svelte';
-	import VimStatus from '#lib/features/vim/ui/VimStatus.svelte';
 	import { weekScreen } from '#lib/features/week/screen.ts';
 	import { weekDays } from '#lib/features/week/week.ts';
 	import { WeekStore } from '#lib/features/week/week.store.svelte.ts';
@@ -152,8 +156,15 @@
 		setTab(SHOWN_TABS[(index + delta + SHOWN_TABS.length) % SHOWN_TABS.length].id);
 	}
 
-	// Typed after `:` (features/commands/): `:list`, `:notes`, ... open that tab.
-	const COMMANDS: Command[] = SHOWN_TABS.map((t) => ({ name: t.id, run: () => setTab(t.id) }));
+	// The search (`/`, `n`, `N`), one for every list tab: the last search carries over.
+	const search = new SearchStore();
+
+	// Typed after `:` (features/commands/): `:list`, `:notes`, ... open that tab;
+	// `:nohlsearch` (`:noh`) stops highlighting the search's matches, as Esc does.
+	const COMMANDS: Command[] = [
+		...SHOWN_TABS.map((t) => ({ name: t.id, run: () => setTab(t.id) })),
+		{ name: 'nohlsearch', aliases: ['noh'], run: () => search.clear() }
+	];
 
 	// The list as sections and lines (see outline.ts). `fullView` has everything, laid out
 	// as the list; `view` is what is on screen in the current tab's layout, minus what is
@@ -223,6 +234,8 @@
 				if (hit.length) events.removeMany(hit.map((e) => e.id));
 			}
 		},
+		// `/`, `n`, `N`: through every line, folded away or not.
+		search: { lines: () => searchView.lines.map((l) => l.id), ...search.keys(() => taskSearch) },
 		// H / L, Ctrl+D / Ctrl+U: the list scrolls with the window.
 		screen: windowScreen
 	});
@@ -281,6 +294,15 @@
 	const register = $derived(vim.register ? registerFrom(fullView.lines, vim.register) : null);
 	const hiddenIds = $derived(register ? registerLines(fullView.lines, register) : new Set<string>());
 	const view: View = $derived(layout.build(tasks.tasks, categories.categories, hiddenIds, vim.foldedIds));
+	// On Upcoming, each task's category before its title ("Work: Report").
+	const prefix = $derived(layout.titles ? undefined : (task: Task) => categories.name(task.categoryId));
+	// What a search goes through: the lines of `view` without folds, and their titles and tags.
+	const searchView: View = $derived(layout.build(tasks.tasks, categories.categories, hiddenIds));
+	const taskTexts = $derived(lineTexts(searchView, prefix));
+	const taskSearch: SearchList = {
+		vim,
+		texts: (id) => (id === CURRENTLY_LINE ? (currentTask ? [currentTask.title] : []) : (taskTexts.get(id) ?? []))
+	};
 	// The blue line: where `p` would put the register.
 	const markerId = $derived(
 		register && !onCurrently ? (layout.pastePlan(view, register, vim.cursorId)?.markerId ?? null) : null
@@ -317,12 +339,16 @@
 			parent: (id) => jobsFull.lines.find((l) => l.id === id && l.kind === 'subtask')?.jobId ?? null
 		},
 		switchTab,
+		search: { lines: () => jobSearchView.lines.map((l) => l.id), ...search.keys(() => jobSearch) },
 		screen: windowScreen
 	});
 	const jobsFull: JobView = $derived(buildJobView(jobs.jobs));
 	const jobRegister = $derived(jobsVim.register ? jobRegisterFrom(jobsFull.lines, jobsVim.register) : null);
 	const jobHidden = $derived(jobRegister ? jobRegisterLines(jobsFull.lines, jobRegister) : new Set<string>());
 	const jobView: JobView = $derived(buildJobView(jobs.jobs, jobHidden, jobsVim.foldedIds));
+	const jobSearchView: JobView = $derived(buildJobView(jobs.jobs, jobHidden));
+	const jobTexts = $derived(jobLineTexts(jobSearchView));
+	const jobSearch: SearchList = { vim: jobsVim, texts: (id) => jobTexts.get(id) ?? [] };
 	const jobMarkerId = $derived(jobRegister ? (jobPastePlan(jobView, jobRegister, jobsVim.cursorId)?.markerId ?? null) : null);
 	const jobSelected = $derived(new Set(jobsVim.selectedIds));
 	const jobDetail = $derived(jobsVim.openedId ? (jobs.get(jobsVim.openedId) ?? null) : null);
@@ -345,9 +371,13 @@
 			editable: (_, line) => line !== 'content'
 		},
 		switchTab,
+		// Only the titles.
+		search: { lines: () => notes.notes.map((n) => n.id), ...search.keys(() => noteSearch) },
 		screen: windowScreen
 	});
 	const notesSelected = $derived(new Set(notesVim.selectedIds));
+	const noteTexts = $derived(new Map(notes.notes.map((n) => [n.id, [noteTitle(n.body)]])));
+	const noteSearch: SearchList = { vim: notesVim, texts: (id) => noteTexts.get(id) ?? [] };
 	const noteDetail = $derived(notesVim.openedId ? (notes.get(notesVim.openedId) ?? null) : null);
 
 	// The Calendar tab: a week of timetables, the cursor on one row of one day (`h` / `l`
@@ -418,7 +448,7 @@
 <svelte:head><title>Todo</title></svelte:head>
 
 <VimKeys vim={active} />
-<VimStatus vim={active} />
+<SearchBar {search} />
 <CommandLine commands={COMMANDS} />
 
 <!-- In place of the layout's header: the tabs, then the nav. It is the top of the list's
@@ -495,6 +525,7 @@
 					lineNumber={(id) => notesVim.numbers.get(id)}
 					selectedIds={notesSelected}
 					draft={!!notesVim.draft}
+					highlight={search.highlight}
 					onpick={(id) => notesVim.pick(id)}
 					ondraftdone={(id) => notesVim.stopDraft(id)}
 				>
@@ -547,6 +578,7 @@
 					onunfold={(id) => jobsVim.unfold(id)}
 					onrenamed={() => jobsVim.stopRenaming()}
 					ondraftdone={(id) => jobsVim.stopDraft(id)}
+					highlight={search.highlight}
 				>
 					{#snippet empty()}
 						<p class="empty">
@@ -608,6 +640,7 @@
 						estimate={currentTask.properties.estimate}
 						now={clock.now}
 						cursor={onCurrently}
+						highlight={search.highlight}
 						onpick={() => vim.pick(CURRENTLY_LINE)}
 					/>
 				{/if}
@@ -631,7 +664,8 @@
 					{draft}
 					onaddsection={layout.titles ? addSection(context) : undefined}
 					ondraftdone={(id) => vim.stopDraft(id)}
-					prefix={layout.titles ? undefined : (task) => categories.name(task.categoryId)}
+					{prefix}
+					highlight={search.highlight}
 					{dueTone}
 				>
 					{#snippet empty()}

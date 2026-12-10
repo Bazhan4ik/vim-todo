@@ -1,10 +1,21 @@
 <script lang="ts">
 	// One tag, as a chip. With `onremove`, it has a × to remove it (in the editor).
-	let { tag, onremove }: { tag: string; onremove?: () => void } = $props();
+	import Highlight from '#lib/core/ui/Highlight.svelte';
+
+	let {
+		tag,
+		highlight = null,
+		onremove
+	}: {
+		tag: string;
+		/** What a search found, marked in the tag. */
+		highlight?: string | null;
+		onremove?: () => void;
+	} = $props();
 </script>
 
 <span class="chip">
-	{tag}
+	<span><Highlight text={tag} query={highlight} /></span>
 	{#if onremove}
 		<!-- mousedown is cancelled so the editor keeps the focus (and stays open). -->
 		<button

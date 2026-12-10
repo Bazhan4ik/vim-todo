@@ -39,7 +39,10 @@ export type Command =
 	| 'fold-close'
 	| 'next-tab'
 	| 'previous-tab'
-	| 'to-tabs';
+	| 'to-tabs'
+	| 'search'
+	| 'search-next'
+	| 'search-previous';
 
 /**
  * The list commands that change something (`y` too: it only leads to `p`). A device that
@@ -92,7 +95,11 @@ export const KEYMAP: Record<string, Command> = {
 	zz: 'center',
 	gt: 'next-tab',
 	gT: 'previous-tab',
-	gg: 'to-tabs'
+	gg: 'to-tabs',
+	// Search: `/` types what to look for, `n` / `N` go to its next / previous match.
+	'/': 'search',
+	n: 'search-next',
+	N: 'search-previous'
 };
 
 /**

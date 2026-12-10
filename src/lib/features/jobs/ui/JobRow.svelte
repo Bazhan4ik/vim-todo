@@ -4,6 +4,7 @@
 	// line how it went, the deadline and your tags. Its subtasks follow, indented.
 	import { untrack } from 'svelte';
 	import { notify } from '#lib/core/notify.svelte.ts';
+	import Highlight from '#lib/core/ui/Highlight.svelte';
 	import LineNumber from '#lib/core/ui/LineNumber.svelte';
 	import TagChips from '#lib/features/tasks/ui/details/TagChips.svelte';
 	import RenameInput from '#lib/features/tasks/ui/RenameInput.svelte';
@@ -24,7 +25,8 @@
 		folded = false,
 		markerId = null,
 		renamingId = null,
-		onrenamed
+		onrenamed,
+		highlight = null
 	}: {
 		job: Job;
 		store: JobsStore;
@@ -46,6 +48,8 @@
 		/** The line (this job or one of its subtasks) whose title is being edited. */
 		renamingId?: string | null;
 		onrenamed?: () => void;
+		/** What a search found (`/`): marked wherever it is in the company, a title or a tag. */
+		highlight?: string | null;
 	} = $props();
 
 	const facts = $derived(jobFacts(job));
@@ -87,12 +91,12 @@
 	<div class="body">
 		<div class="head">
 			<span class="title" class:prefixed={job.company}>
-				{#if job.company}<span class="prefix">{job.company}:</span>{/if}
+				{#if job.company}<span class="prefix"><Highlight text={job.company} query={highlight} />:</span>{/if}
 				<span class="text">
 					{#if renamingId === job.id && job.addedBy === 'me'}
 						<RenameInput value={job.title} label="Title" onsave={(title) => store.rename(job.id, title)} ondone={onrenamed} />
 					{:else}
-						{job.title}
+						<Highlight text={job.title} query={highlight} />
 					{/if}
 				</span>
 			</span>
@@ -100,7 +104,7 @@
 				{#if job.outcome}<span class="outcome {job.outcome}">{OUTCOME_LABELS[job.outcome]}</span>{/if}
 				{#if job.closedAt && !job.applied}<span class="closed">closed</span>{/if}
 				{#if deadline && !job.applied}<span class:overdue={deadline.overdue}>{deadline.label}</span>{/if}
-				{#if job.tags.length}<TagChips value={job.tags} />{/if}
+				{#if job.tags.length}<TagChips value={job.tags} {highlight} />{/if}
 			</span>
 		</div>
 		{#if facts}<p class="facts">{facts}</p>{/if}
@@ -134,7 +138,7 @@
 										ondone={onrenamed}
 									/>
 								{:else}
-									{sub.title}
+									<Highlight text={sub.title} query={highlight} />
 								{/if}
 							</span>
 						</div>

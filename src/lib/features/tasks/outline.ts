@@ -97,6 +97,28 @@ export function viewOf(sections: Section[], hidden: ReadonlySet<string>, folded:
 }
 
 /**
+ * What a search (`/`) looks at on each line of `view`: a title's category name, a task's
+ * title and tags (after `prefix`, e.g. its category on a list without titles, as the line
+ * shows it), a subtask's title and tags. Never a note or the other properties.
+ */
+export function lineTexts(view: View, prefix?: (task: Task) => string | null): Map<string, string[]> {
+	const tasks = new Map(view.sections.flatMap((s) => s.tasks).map((t) => [t.id, t]));
+	const names = new Map(view.sections.map((s) => [s.id, s.name ?? '']));
+	return new Map(
+		view.lines.map((line): [string, string[]] => {
+			if (line.kind === 'section') return [line.id, [names.get(line.id) ?? '']];
+			const task = tasks.get(line.taskId!)!;
+			if (line.kind === 'task') {
+				const before = prefix?.(task);
+				return [line.id, [...(before ? [before] : []), task.title, ...task.properties.tags]];
+			}
+			const sub = task.subtasks.find((s) => s.id === line.subtaskId)!;
+			return [line.id, [sub.title, ...sub.properties.tags]];
+		})
+	);
+}
+
+/**
  * The line whose fold `line` is under: a subtask's task, a task's title (none for tasks
  * without a category).
  */

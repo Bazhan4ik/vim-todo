@@ -20,6 +20,8 @@
 	--mark-blend: multiply;
 	/* Where a paste will land. */
 	--marker: #2f6fed;
+	/* Text a search (`/`) found. */
+	--search: #f6dd8b;
 	--danger: #b3261e;
 	--warn: #8a5a00;
 	/* Text on a --text background (the primary button, a toast, the active tab). */
@@ -49,6 +51,7 @@
 	--event: #33363c;
 	--mark-blend: screen;
 	--marker: #6f9cf2;
+	--search: #6b5a26;
 	--danger: #e57b72;
 	--warn: #d6a24c;
 	--on-text: #1f2023;

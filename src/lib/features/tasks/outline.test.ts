@@ -7,6 +7,7 @@ import {
 	droppedFields,
 	foldParent,
 	indentPlan,
+	lineTexts,
 	nestedSubtasks,
 	outdentPlan,
 	pastedSectionOrder,
@@ -56,6 +57,38 @@ const tasks = [
 ];
 const view = buildView(tasks, categories);
 const ids = (v = view) => v.lines.map((l) => l.id);
+
+describe('lineTexts', () => {
+	const noted = [
+		task('t', {
+			title: 'task1',
+			categoryId: 'school',
+			properties: props({ tags: ['Quick'], note: 'pattern' }),
+			subtasks: [{ id: 'st', title: 'Read', done: false, properties: { tags: ['Lab'], note: 'more pattern' } }]
+		})
+	];
+
+	it('gives a title its name, a task and a subtask their title and tags, never a note', () => {
+		const texts = lineTexts(buildView(noted, categories));
+		expect(texts.get('school')).toEqual(['School']);
+		expect(texts.get('t')).toEqual(['task1', 'Quick']);
+		expect(texts.get('st')).toEqual(['Read', 'Lab']);
+		expect([...texts.values()].flat()).not.toContain('pattern');
+	});
+
+	it('puts the prefix first, as the line shows it', () => {
+		const texts = lineTexts(buildView(noted, categories), (t) => (t.categoryId === 'school' ? 'School' : null));
+		expect(texts.get('t')).toEqual(['School', 'task1', 'Quick']);
+		expect(lineTexts(buildView([task('u')], categories), () => null).get('u')).toEqual(['u']);
+	});
+
+	it('has each line of the view it is given (the page gives it one without folds), nothing hidden', () => {
+		const folded = buildView(tasks, categories, new Set(['s1b']), new Set(['school']));
+		expect([...lineTexts(folded).keys()]).toEqual(ids(folded));
+		expect(lineTexts(buildView(tasks, categories, new Set(['s1b']))).has('s1a')).toBe(true);
+		expect(lineTexts(buildView(tasks, categories, new Set(['s1b']))).has('s1b')).toBe(false);
+	});
+});
 
 describe('buildView', () => {
 	it('lists tasks without a category first, then each category with its title', () => {

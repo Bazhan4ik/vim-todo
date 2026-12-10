@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { formatWhen } from '#lib/core/time.ts';
+	import Highlight from '#lib/core/ui/Highlight.svelte';
 	import LineNumber from '#lib/core/ui/LineNumber.svelte';
 	import type { TasksStore } from '../tasks.store.svelte';
 	import { dueInstant } from '../due';
@@ -23,7 +24,8 @@
 		renamingId = null,
 		onrenamed,
 		dueTone,
-		prefix = null
+		prefix = null,
+		highlight = null
 	}: {
 		task: Task;
 		store: TasksStore;
@@ -50,6 +52,8 @@
 		dueTone?: (task: Task) => DueTone | null;
 		/** Shown before the title, e.g. the task's category: "Work: Report". */
 		prefix?: string | null;
+		/** What a search found (`/`): marked wherever it is in a title or tag. */
+		highlight?: string | null;
 	} = $props();
 
 	const due = $derived.by(() => {
@@ -98,7 +102,7 @@
 	<div class="body">
 		<div class="head">
 			<span class="title" class:prefixed={prefix}>
-				{#if prefix}<span class="prefix">{prefix}:</span>{/if}
+				{#if prefix}<span class="prefix"><Highlight text={prefix} query={highlight} />:</span>{/if}
 				<span class="text">
 					{#if renamingId === task.id}
 						<RenameInput
@@ -108,14 +112,14 @@
 							ondone={onrenamed}
 						/>
 					{:else}
-						{task.title}
+						<Highlight text={task.title} query={highlight} />
 					{/if}
 				</span>
 			</span>
 			<span class="meta">
 				{#if due}<span class={due.tone}>{due.label}</span>{/if}
 				{#each inline as { key, Inline, value } (key)}
-					<Inline {value} />
+					<Inline {value} {highlight} />
 				{/each}
 			</span>
 		</div>
@@ -152,13 +156,13 @@
 											ondone={onrenamed}
 										/>
 									{:else}
-										{sub.title}
+										<Highlight text={sub.title} query={highlight} />
 									{/if}
 								</span>
 								{#if subInline.length}
 									<span class="meta">
 										{#each subInline as { key, Inline, value } (key)}
-											<Inline {value} />
+											<Inline {value} {highlight} />
 										{/each}
 									</span>
 								{/if}

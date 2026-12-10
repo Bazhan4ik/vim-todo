@@ -4,6 +4,8 @@
 export interface Command {
 	/** What is typed after the colon, lowercase: "list". */
 	name: string;
+	/** Other names it runs by, never suggested: e.g. vim's short forms ("noh"). */
+	aliases?: readonly string[];
 	run: () => void;
 }
 
@@ -22,8 +24,8 @@ export function suggest(names: readonly string[], typed: string): string | null 
 	return best;
 }
 
-/** The command whose name is exactly what was typed, spaces around it and case aside. */
+/** The command whose name (or an alias) is exactly what was typed, spaces around it and case aside. */
 export function findCommand<C extends Command>(commands: readonly C[], typed: string): C | null {
 	const name = typed.trim().toLowerCase();
-	return commands.find((c) => c.name === name) ?? null;
+	return commands.find((c) => c.name === name || c.aliases?.includes(name)) ?? null;
 }

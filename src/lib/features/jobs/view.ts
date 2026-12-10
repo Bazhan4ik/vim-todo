@@ -45,6 +45,22 @@ export function buildJobView(
 	return { jobs: shown, lines, foldable, folded: shut };
 }
 
+/**
+ * What a search (`/`) looks at on each line of `view`: a job's company and title (its line
+ * shows "Company: Title") and your tags, a subtask's title. Never the posting's details
+ * (where, pay, ...), your note or the description.
+ */
+export function jobLineTexts(view: JobView): Map<string, string[]> {
+	const jobs = new Map(view.jobs.map((job) => [job.id, job]));
+	return new Map(
+		view.lines.map((line): [string, string[]] => {
+			const job = jobs.get(line.jobId)!;
+			if (line.kind === 'job') return [line.id, [...(job.company ? [job.company] : []), job.title, ...job.tags]];
+			return [line.id, [job.subtasks.find((s) => s.id === line.subtaskId)?.title ?? '']];
+		})
+	);
+}
+
 /** Subtasks grouped by their job, in list order. */
 export interface SubtaskGroup {
 	jobId: string;

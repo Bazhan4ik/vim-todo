@@ -1021,3 +1021,174 @@ describe('the pane on the left', () => {
 		expect(vim.leftOpen).toBe(false);
 	});
 });
+
+describe('search', () => {
+	// The header line H above a | B: b [b1, b2], c (a alone, the rest in group B). Line i
+	// on screen (H is 0) is 50px tall, at 50 * i - scroll.
+	function searching(initial: string[] = [], height = 1000) {
+		const parents: Record<string, string | null> = { a: null, B: null, b: 'B', b1: 'b', b2: 'b', c: 'B' };
+		const calls: string[] = [];
+		const page = { scroll: 0 };
+		const vim: VimStore = new VimStore({
+			lines: () => lines(),
+			group: (id) => (id === 'a' ? 'a' : 'B'),
+			switchTab: () => {},
+			header: { lines: () => ['H'], run: (_, command) => void calls.push(`header ${command}`) },
+			folds: { canFold: (id) => id === 'B' || id === 'b', parent: (id) => parents[id] ?? null, initial },
+			details: { canOpen: (id) => id !== 'H', lines: () => ['title', 'note'] },
+			search: {
+				lines: () => Object.keys(parents),
+				open: () => void calls.push('open'),
+				next: (delta, count) => void calls.push(`next ${delta} ${count}`),
+				clear: () => void calls.push('clear')
+			},
+			screen: {
+				box: (id) => {
+					const i = ['H', ...lines()].indexOf(id);
+					return i === -1 ? null : { top: i * 50 - page.scroll, bottom: i * 50 + 50 - page.scroll };
+				},
+				height: () => height,
+				scrollBy: (px) => void (page.scroll += px),
+				scrollToTop: () => void (page.scroll = 0)
+			}
+		});
+		const hiddenBy = (id: string): boolean => {
+			const parent = parents[id];
+			return parent !== null && (vim.foldedIds.has(parent) || hiddenBy(parent));
+		};
+		const lines = () => Object.keys(parents).filter((id) => !hiddenBy(id));
+		return { vim, calls, page };
+	}
+
+	it('gives the page /, n and N (with a count), from a header line and the tab bar too', () => {
+		const { vim, calls } = searching();
+		expect(vim.cursorId).toBe('H');
+		vim.run('search');
+		vim.run('search-next', 3);
+		vim.run('search-previous');
+		vim.run('to-tabs');
+		vim.run('search-next');
+		expect(calls).toEqual(['open', 'next 1 3', 'next -1 1', 'next 1 1']);
+	});
+
+	it('does nothing with them in the details', () => {
+		const { vim, calls } = searching();
+		vim.pick('a');
+		vim.run('right');
+		vim.run('search');
+		vim.run('search-next');
+		expect(calls).toEqual([]);
+	});
+
+	it('Esc stops the selection, then puts yanked lines back, then stops the highlighting', () => {
+		const { vim, calls } = searching();
+		vim.pick('a');
+		vim.run('select');
+		vim.run('cancel');
+		expect(vim.selecting).toBe(false);
+		vim.run('yank');
+		vim.run('cancel');
+		expect(vim.register).toBeNull();
+		expect(calls).toEqual([]);
+		vim.run('cancel');
+		vim.run('to-tabs');
+		vim.run('cancel');
+		expect(calls).toEqual(['clear', 'clear']);
+	});
+
+	it('goes through the header, then every line, folded away or not', () => {
+		const { vim } = searching(['b']);
+		expect(vim.searchLines()).toEqual(['H', 'a', 'B', 'b', 'b1', 'b2', 'c']);
+	});
+
+	it('in select mode, only through the group’s lines on screen', () => {
+		const { vim } = searching(['b']);
+		vim.pick('B');
+		vim.run('select');
+		expect(vim.searchLines()).toEqual(['B', 'b', 'c']);
+	});
+
+	it('starts from the cursor, from the top on the tab bar, from where it began while typed', () => {
+		const { vim } = searching();
+		vim.pick('a');
+		expect(vim.searchStart()).toBe('a');
+		vim.beginSearch();
+		vim.previewSearch('c');
+		expect(vim.cursorId).toBe('c');
+		expect(vim.searchStart()).toBe('a');
+		vim.endSearch('c');
+		expect(vim.searchStart()).toBe('c');
+		vim.run('to-tabs');
+		expect(vim.searchStart()).toBeNull();
+	});
+
+	it('shows a match while typed without opening folds, then goes there opening them', () => {
+		const { vim } = searching(['B']);
+		vim.pick('a');
+		vim.beginSearch();
+		vim.previewSearch('b1');
+		expect(vim.cursorId).toBe('B');
+		expect(vim.foldedIds).toEqual(new Set(['B']));
+		vim.previewSearch(null);
+		expect(vim.cursorId).toBe('a');
+		vim.previewSearch('b1');
+		vim.endSearch('b1');
+		expect(vim.cursorId).toBe('b1');
+		expect(vim.foldedIds).toEqual(new Set());
+	});
+
+	it('cancelled, goes back where it was, the page scrolled back as it was', () => {
+		const { vim, page } = searching();
+		page.scroll = 120;
+		vim.pick('c');
+		vim.beginSearch();
+		vim.previewSearch('a');
+		// The page scrolls to show the match.
+		page.scroll = 0;
+		vim.endSearch(null);
+		expect(vim.cursorId).toBe('c');
+		expect(page.scroll).toBe(120);
+		// The cursor moved, so the page will be asked to show it: it is shown already.
+		vim.reveal();
+		expect(page.scroll).toBe(120);
+	});
+
+	it('while typed, scrolls from where the page was, only as far as the match needs', () => {
+		// 200px tall: a (50-100) is in view, c (300-350) is not.
+		const { vim, page } = searching([], 200);
+		vim.pick('a');
+		vim.beginSearch();
+		vim.previewSearch('c');
+		expect(page.scroll).toBe(198);
+		// Back to a match that was in view: the page is as it was, not scrolled up to a.
+		vim.previewSearch('a');
+		expect(page.scroll).toBe(0);
+		vim.previewSearch('c');
+		vim.previewSearch(null);
+		expect(vim.cursorId).toBe('a');
+		expect(page.scroll).toBe(0);
+	});
+
+	it('cancelled, goes back to the tab bar if it began there', () => {
+		const { vim } = searching();
+		vim.run('to-tabs');
+		vim.beginSearch();
+		vim.previewSearch('c');
+		expect(vim.tabsFocused).toBe(false);
+		expect(vim.cursorId).toBe('c');
+		vim.endSearch(null);
+		expect(vim.tabsFocused).toBe(true);
+	});
+
+	it('stopped, leaves the cursor where it shows a match', () => {
+		const { vim } = searching();
+		vim.pick('a');
+		vim.beginSearch();
+		vim.previewSearch('c');
+		vim.stopSearch();
+		expect(vim.cursorId).toBe('c');
+		expect(vim.searchStart()).toBe('c');
+		vim.endSearch(null);
+		expect(vim.cursorId).toBe('c');
+	});
+});

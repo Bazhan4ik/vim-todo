@@ -6,6 +6,7 @@
 	// numbers through `lineNumber`), so this
 	// component knows nothing about importance, Claude, categories or vim.
 	import type { Snippet } from 'svelte';
+	import Highlight from '#lib/core/ui/Highlight.svelte';
 	import LineNumber from '#lib/core/ui/LineNumber.svelte';
 	import { formatDateLong } from '../due';
 	import { countLabel, sectionName, type Section, type Slot } from '../outline';
@@ -37,6 +38,7 @@
 		draft = null,
 		onaddsection,
 		ondraftdone,
+		highlight = null,
 		empty
 	}: {
 		/** What to show, from `buildView` (already without hidden tasks and titles). */
@@ -90,6 +92,8 @@
 		ondraftdone?: (lineId: string | null) => void;
 		/** Shown instead of the list when there is nothing at all and no draft. */
 		empty?: Snippet;
+		/** What a search found (`/`): marked wherever it is in a title or tag. */
+		highlight?: string | null;
 	} = $props();
 
 	const nothing = $derived(sections.every((s) => s.id === null && s.tasks.length === 0));
@@ -169,7 +173,7 @@
 									ondone={onrenamed}
 								/>
 							{:else}
-								{section.name}
+								<Highlight text={section.name ?? ''} query={highlight} />
 							{/if}
 						</span>
 						{#if folded}
@@ -211,6 +215,7 @@
 						{markerId}
 						{renamingId}
 						{onrenamed}
+						{highlight}
 					/>
 				</li>
 				{#if taskFolded}{@render hiding(task.id, task.subtasks.filter((s) => !hiddenIds?.has(s.id)).length, nested)}{/if}

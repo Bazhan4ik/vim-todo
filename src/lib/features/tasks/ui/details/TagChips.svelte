@@ -2,13 +2,13 @@
 	// A row of tag chips (the end of a task's line, and the tags in the details pane).
 	import TagChip from './TagChip.svelte';
 
-	let { value }: { value: unknown } = $props();
+	let { value, highlight = null }: { value: unknown; highlight?: string | null } = $props();
 
 	const tags = $derived(Array.isArray(value) ? (value as string[]) : []);
 </script>
 
 <span class="chips">
-	{#each tags as tag (tag)}<TagChip {tag} />{/each}
+	{#each tags as tag (tag)}<TagChip {tag} {highlight} />{/each}
 </span>
 
 <style>

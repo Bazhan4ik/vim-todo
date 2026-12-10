@@ -27,6 +27,7 @@
 		onunfold,
 		onrenamed,
 		ondraftdone,
+		highlight = null,
 		empty
 	}: {
 		/** What to show, in order (from `buildJobView`, already without hidden jobs). */
@@ -56,6 +57,8 @@
 		ondraftdone?: (id: string | null) => void;
 		/** Shown instead of the list when there are no jobs and no draft. */
 		empty?: Snippet;
+		/** What a search found (`/`): marked wherever it is in a company, title or tag. */
+		highlight?: string | null;
 	} = $props();
 
 	/** The job the draft opens next to: the anchor's job (null: at the top). */
@@ -113,6 +116,7 @@
 					{markerId}
 					{renamingId}
 					{onrenamed}
+					{highlight}
 				/>
 			</li>
 			{#if folded}

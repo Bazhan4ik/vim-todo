@@ -14,6 +14,7 @@
 // A count before a move repeats it (`5j`), and before `G` / `gg` goes to that line
 // (`12G`); `numbers` are the line numbers to show for that, relative to the cursor.
 // The page scrolls to keep the cursor on screen (`reveal`), and `zz` centers it.
+// `/` starts a search, `n` / `N` go to the next / previous match (see `SearchOptions`).
 // The page can put `header` lines above the list (e.g. the task being worked on): the
 // cursor moves onto them like onto any line, but they have no number and their keys are
 // the page's. A tab can have a cursor of its own instead of lines (`keys`, e.g. the
@@ -64,7 +65,10 @@ const HEADER_SHARED: ReadonlySet<Command> = new Set<Command>([
 	'left',
 	'right',
 	'undo',
-	'cancel'
+	'cancel',
+	'search',
+	'search-next',
+	'search-previous'
 ]);
 
 /** The group of the header lines, for `}` / `{` (no list line's group). */
@@ -126,6 +130,8 @@ export interface VimOptions {
 	keys?: (command: Command, count?: number) => 'tabs' | void;
 	/** Lines above the list that aren't part of it. */
 	header?: HeaderOptions;
+	/** Search: `/`, `n`, `N`. Without it they do nothing. */
+	search?: SearchOptions;
 	/**
 	 * Where lines are on screen, to keep the cursor there (`reveal`), for `H` / `L`,
 	 * Ctrl+D / Ctrl+U and `zz`. Without it they do nothing.
@@ -146,6 +152,26 @@ export interface Screen {
 	scrollBy: (px: number) => void;
 	/** Scrolls to the very top, where the tab bar is. */
 	scrollToTop: () => void;
+}
+
+/**
+ * Search, as in vim: `/` asks the page for what to look for (`open`), and while it is typed
+ * the cursor shows the first match after it (`beginSearch`, `previewSearch`, `endSearch`);
+ * `n` / `N` go to the next / previous match (`next`). Lines are found by id: what they say is
+ * the page's. A search goes through `searchLines`, from `searchStart`.
+ */
+export interface SearchOptions {
+	/**
+	 * Every list line a search goes through, in display order, also those folded away
+	 * (`lines` leaves them out); going to one opens the folds over it.
+	 */
+	lines: () => string[];
+	/** `/`: e.g. an input for what to look for. */
+	open: () => void;
+	/** `n` (1) / `N` (-1), `count` times. */
+	next: (delta: 1 | -1, count: number) => void;
+	/** Esc with nothing else to stop: e.g. no more highlighting the matches. */
+	clear?: () => void;
 }
 
 /**
@@ -214,6 +240,13 @@ export interface DetailsOptions {
 	editable?: (openedId: string, line: string) => boolean;
 }
 
+/** Where the cursor was when a search began (on the tab bar or not), and how far down the screen its line was. */
+interface SearchFrom {
+	cursor: Cursor;
+	onTabs: boolean;
+	top: number | null;
+}
+
 export class VimStore {
 	#options: VimOptions;
 	#cursor = $state<Cursor>(START);
@@ -237,8 +270,6 @@ export class VimStore {
 	 * to the page.
 	 */
 	register = $state<string[] | null>(null);
-	/** When the register empties by itself (ms since epoch), for a countdown. */
-	registerExpiresAt = $state<number | null>(null);
 	#registerTimer: ReturnType<typeof setTimeout> | undefined;
 	/** The line whose title is being edited inline, if any. */
 	renamingId = $state<string | null>(null);
@@ -288,6 +319,9 @@ export class VimStore {
 
 	/** Set by `H` / `L`, whose line is in view already: the next `reveal` leaves the page be. */
 	#keepScroll = false;
+
+	/** Where the cursor was when the search being typed began; null when none is. */
+	#searchFrom: SearchFrom | null = null;
 
 	#onTabs = $state(false);
 	/** The cursor is on the tab bar (the list cursor waits where it was). */
@@ -361,9 +395,14 @@ export class VimStore {
 			case 'select':
 				return this.selecting ? this.stopSelecting() : this.#startSelecting();
 			case 'cancel':
-				// Esc backs out one step: first the selection, then the register.
+				// Esc backs out one step: first the selection, then the register, then a
+				// search's highlighting.
 				if (this.selecting) return this.stopSelecting();
-				return this.#setRegister(null);
+				return this.#cancel();
+			case 'search':
+			case 'search-next':
+			case 'search-previous':
+				return this.#search(command, count);
 			case 'yank':
 				return this.#yank();
 			case 'paste':
@@ -397,13 +436,78 @@ export class VimStore {
 	 * another line that has details shows those instead; any other line closes them.
 	 */
 	pick(id: string) {
-		this.#onTabs = false;
 		this.closeLeft();
-		this.#reveal(id);
-		this.#cursor = place(this.#lines(), id);
+		this.goTo(id);
 		if (!this.openedId) return;
 		if (this.#options.details?.canOpen(id)) this.#openDetails(id);
 		else this.closeDetails();
+	}
+
+	/** Moves the cursor to line `id`, opening the folds that hide it (e.g. to a search's match). */
+	goTo(id: string) {
+		this.#onTabs = false;
+		this.#reveal(id);
+		this.#cursor = place(this.#lines(), id);
+	}
+
+	/**
+	 * The lines a search goes through, in order: the header lines, then every list line
+	 * (folded away or not, see `SearchOptions.lines`). In select mode only those of the
+	 * selection's group that are on screen, as the cursor can't leave it.
+	 */
+	searchLines(): string[] {
+		if (this.selecting) return this.#movableLines();
+		return [...this.#headerLines(), ...(this.#options.search?.lines() ?? this.#options.lines())];
+	}
+
+	/**
+	 * The line a search starts from (it looks at the lines after it, then from the top):
+	 * while one is typed, the line the cursor was on when it began; else the cursor's.
+	 * Null from the tab bar.
+	 */
+	searchStart(): string | null {
+		const from = this.#searchFrom;
+		if (!from) return this.tabsFocused ? null : this.cursorId;
+		return from.onTabs ? null : resolve(this.#lines(), from.cursor);
+	}
+
+	/** A search is being typed: remembers where the cursor is, to go back there if it is cancelled. */
+	beginSearch() {
+		const box = !this.tabsFocused && this.cursorId ? (this.#options.screen?.box(this.cursorId) ?? null) : null;
+		this.#searchFrom = { cursor: this.#cursor, onTabs: this.#onTabs, top: box?.top ?? null };
+	}
+
+	/**
+	 * While a search is typed, the cursor shows where it would go: on line `id` (if that is
+	 * folded away, on the line it is under; the folds stay shut), or, with null (nothing
+	 * typed, no match), back where it was. As in vim, the page scrolls from where it was when
+	 * the search began, only as far as needed, so typing never leaves it somewhere else.
+	 */
+	previewSearch(id: string | null) {
+		const from = this.#searchFrom;
+		if (!from) return;
+		const lines = this.#lines();
+		let at = id;
+		while (at && !lines.includes(at)) at = this.#options.folds?.parent(at) ?? null;
+		this.#searchTo(from, at);
+	}
+
+	/**
+	 * The search typed is done: the cursor goes to line `id` (opening the folds over it), or
+	 * with null (cancelled, or nothing found) back where it was, the page scrolled back as
+	 * it was too.
+	 */
+	endSearch(id: string | null) {
+		const from = this.#searchFrom;
+		this.#searchFrom = null;
+		if (!from) return;
+		if (id !== null) return this.goTo(id);
+		this.#searchTo(from, null);
+	}
+
+	/** The search typed stops where it is (e.g. the input lost the focus): the cursor stays. */
+	stopSearch() {
+		this.#searchFrom = null;
 	}
 
 	/**
@@ -638,7 +742,8 @@ export class VimStore {
 	/**
 	 * Keys on the tab bar: `h` / `l` switch tabs (the cursor stays here to keep going),
 	 * `j` goes to the first line, `G` to the last and `H` / `M` / `L` to the highest /
-	 * middle / lowest on screen, `u` undoes, Esc puts yanked lines back. Nothing else.
+	 * middle / lowest on screen, `u` undoes, Esc puts yanked lines back (or stops highlighting
+	 * a search), `/`, `n` / `N` search from the top. Nothing else.
 	 * On a tab with `keys`, `j` goes back to its cursor and the other moves do nothing.
 	 */
 	#runOnTabs(command: Command, count?: number) {
@@ -678,13 +783,56 @@ export class VimStore {
 				this.#options.undo?.();
 				return;
 			case 'cancel':
-				return this.#setRegister(null);
+				return this.#cancel();
+			case 'search':
+			case 'search-next':
+			case 'search-previous':
+				return this.#search(command, count);
 		}
 	}
 
 	/** On a device that can only view, `command` changes something, so it doesn't run. */
 	#refuses(command: Command): boolean {
 		return !!this.#options.readOnly && (this.#options.changing ?? CHANGING_COMMANDS).has(command);
+	}
+
+	/**
+	 * Puts the cursor on line `id` (on screen), or with null back where it was when the
+	 * search `from` began; the page scrolls back as it was then, and on to the line if it
+	 * is out of view.
+	 */
+	#searchTo(from: SearchFrom, id: string | null) {
+		const before = this.tabsFocused ? null : this.cursorId;
+		if (id) {
+			this.#onTabs = false;
+			this.#cursor = place(this.#lines(), id);
+		} else {
+			this.#cursor = from.cursor;
+			this.#onTabs = from.onTabs;
+		}
+		const screen = this.#options.screen;
+		const start = from.onTabs ? null : resolve(this.#lines(), from.cursor);
+		const box = start && from.top !== null ? (screen?.box(start) ?? null) : null;
+		if (box) screen!.scrollBy(box.top - from.top!);
+		else if (from.onTabs) screen?.scrollToTop();
+		this.#keepScroll = false;
+		if (id) this.reveal();
+		// When the cursor has moved, `reveal` comes next (see VimKeys), with nothing left to do.
+		if ((this.tabsFocused ? null : this.cursorId) !== before) this.#keepScroll = true;
+	}
+
+	/** Esc outside select mode: puts yanked lines back, else stops highlighting a search's matches. */
+	#cancel() {
+		if (this.register) return this.#setRegister(null);
+		this.#options.search?.clear?.();
+	}
+
+	/** `/`, `n`, `N` (from the list or the tab bar): the page's (see `SearchOptions`). */
+	#search(command: 'search' | 'search-next' | 'search-previous', count?: number) {
+		const search = this.#options.search;
+		if (!search) return;
+		if (command === 'search') return search.open();
+		search.next(command === 'search-next' ? 1 : -1, count ?? 1);
 	}
 
 	/** `gg`: straight to the tab bar from the list (select mode ends). */
@@ -723,7 +871,6 @@ export class VimStore {
 	#setRegister(ids: string[] | null) {
 		clearTimeout(this.#registerTimer);
 		this.register = ids;
-		this.registerExpiresAt = ids ? Date.now() + REGISTER_TIMEOUT_MS : null;
 		if (ids) this.#registerTimer = setTimeout(() => this.#setRegister(null), REGISTER_TIMEOUT_MS);
 	}
 

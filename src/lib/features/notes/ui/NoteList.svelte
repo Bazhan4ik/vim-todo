@@ -3,6 +3,7 @@
 	// Like the task list, a keyboard cursor drives it through `cursorId` / `selectedIds` /
 	// `draft` / `lineNumber`; it knows nothing about vim.
 	import type { Snippet } from 'svelte';
+	import Highlight from '#lib/core/ui/Highlight.svelte';
 	import LineNumber from '#lib/core/ui/LineNumber.svelte';
 	import DraftRow from '#lib/features/tasks/ui/DraftRow.svelte';
 	import { noteTitle } from '../format';
@@ -18,6 +19,7 @@
 		draft = false,
 		onpick,
 		ondraftdone,
+		highlight = null,
 		empty
 	}: {
 		/** What to show, in order. */
@@ -34,6 +36,8 @@
 		ondraftdone?: (id: string | null) => void;
 		/** Shown instead of the list when there are no notes and no draft. */
 		empty?: Snippet;
+		/** What a search found (`/`): marked wherever it is in a note's title. */
+		highlight?: string | null;
 	} = $props();
 </script>
 
@@ -54,7 +58,7 @@
 			>
 				<div class="row" data-line={note.id}>
 					<LineNumber n={lineNumber?.(note.id)} current={cursorId === note.id} />
-					<span class="title">{noteTitle(note.body)}</span>
+					<span class="title"><Highlight text={noteTitle(note.body)} query={highlight} /></span>
 				</div>
 			</li>
 		{/each}

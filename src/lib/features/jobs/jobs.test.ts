@@ -5,6 +5,7 @@ import {
 	buildJobView,
 	deletePlan,
 	indentPlan,
+	jobLineTexts,
 	movedOrder,
 	movedSubtasks,
 	nestedSubtasks,
@@ -19,6 +20,26 @@ const job = (id: string, overrides: Partial<Job> = {}): Job => ({
 	...overrides
 });
 const sub = (id: string, done = false) => ({ id, title: id, done });
+
+describe('jobLineTexts', () => {
+	it('gives a job its company, title and tags, a subtask its title; not the posting or note', () => {
+		const found = job('a', {
+			title: 'Robotics Intern',
+			company: 'Neuromorphic',
+			tags: ['Dream'],
+			note: 'pattern',
+			locations: ['Austin'],
+			subtasks: [sub('Email recruiter')]
+		});
+		const mine = job('b', { title: 'My own', company: '', addedBy: 'me' });
+		const texts = jobLineTexts(buildJobView([found, mine]));
+		expect(texts.get('a')).toEqual(['Neuromorphic', 'Robotics Intern', 'Dream']);
+		expect(texts.get('Email recruiter')).toEqual(['Email recruiter']);
+		expect(texts.get('b')).toEqual(['My own']);
+		expect([...texts.values()].flat()).not.toContain('pattern');
+		expect([...texts.values()].flat()).not.toContain('Austin');
+	});
+});
 
 describe('readJob', () => {
 	it('reads a searcher document, dates as ISO strings', () => {

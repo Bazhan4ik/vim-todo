@@ -3,6 +3,7 @@
 	// never its subtasks), how long ago it was started and, with a time estimate, how long
 	// is left. Its keys are the page's: Enter ticks it, dd takes it off this line, l / h
 	// open / close its details.
+	import Highlight from '#lib/core/ui/Highlight.svelte';
 	import { currentlyTimes } from '../format';
 
 	let {
@@ -12,6 +13,7 @@
 		estimate,
 		now,
 		cursor = false,
+		highlight = null,
 		onpick
 	}: {
 		/** Its `data-line`, the id the vim cursor knows it by. */
@@ -26,6 +28,8 @@
 		now: number | null;
 		/** The cursor is on it. */
 		cursor?: boolean;
+		/** What a search found (`/`): marked wherever it is in the title. */
+		highlight?: string | null;
 		onpick?: () => void;
 	} = $props();
 
@@ -36,7 +40,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="currently" class:cursor data-line={lineId} onpointerdown={() => onpick?.()}>
 	<span class="label">CURRENTLY:</span>
-	<span class="title">{title}</span>
+	<span class="title"><Highlight text={title} query={highlight} /></span>
 	{#if times}
 		<span class="meta">
 			<span>{times.started}</span>

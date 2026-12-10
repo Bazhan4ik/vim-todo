@@ -18,7 +18,7 @@ export interface EditorProps {
 	ondone: () => void;
 }
 
-export const EDITORS: Record<PropertyKind, { Editor: Component<EditorProps>; Inline?: Component<{ value: unknown }> }> = {
+export const EDITORS: Record<PropertyKind, { Editor: Component<EditorProps>; Inline?: Component<{ value: unknown; highlight?: string | null }> }> = {
 	text: { Editor: TextProperty },
 	tags: { Editor: TagsProperty, Inline: TagChips },
 	// Typed as short text for now; a calendar picker could replace these later.
