@@ -61,7 +61,7 @@
 		/**
 		 * Folded titles and tasks: a folded title shows none of its tasks (except while a
 		 * new task is being added to it), a folded task only its own line. Each says how
-		 * many tasks it hides: a title at its right end, a task right after its title.
+		 * many tasks it hides, right after its name or title.
 		 */
 		foldedIds?: ReadonlySet<string>;
 		/**
@@ -163,14 +163,13 @@
 									ondone={onrenamed}
 								/>
 							{:else}
-								{section.name}
+								{section.name}{#if folded}
+									<button type="button" class="hidden-count" onclick={() => onunfold?.(section.id!)}>
+										<span class="dot" aria-hidden="true"></span>{countLabel(section.tasks.length, 0)}
+									</button>
+								{/if}
 							{/if}
 						</span>
-						{#if folded}
-							<button type="button" class="hidden-count" onclick={() => onunfold?.(section.id!)}>
-								{countLabel(section.tasks.length, 0)}
-							</button>
-						{/if}
 					</h2>
 				</li>
 				{#if markerId === section.id}{@render marker(nested)}{/if}
@@ -259,9 +258,8 @@
 		flex: 1;
 		min-width: 0;
 	}
-	/* A folded title's "5 tasks", at its right end. */
+	/* A folded title's "· 5 tasks", right after its name; as a folded task's (TaskRow). */
 	.hidden-count {
-		flex: none;
 		padding: 0;
 		border: 0;
 		background: none;
@@ -270,10 +268,24 @@
 		font-weight: 400;
 		letter-spacing: normal;
 		color: var(--text-3);
+		white-space: nowrap;
+		/* Its line (18px) is as tall as the name's letters, so with their tops lined up the
+		   two are centred on each other; on the baseline, the smaller text sits low. */
+		vertical-align: text-top;
 		cursor: pointer;
 	}
 	.hidden-count:hover {
 		color: var(--text-2);
+	}
+	.dot {
+		display: inline-block;
+		width: 3px;
+		height: 3px;
+		margin: 0 6px;
+		border-radius: 50%;
+		background: currentColor;
+		vertical-align: middle;
+		color: var(--text-3);
 	}
 	.marker {
 		height: 2px;
