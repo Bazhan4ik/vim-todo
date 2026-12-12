@@ -3,6 +3,7 @@
 	import LineNumber from '#lib/core/ui/LineNumber.svelte';
 	import type { TasksStore } from '../tasks.store.svelte';
 	import { dueInstant } from '../due';
+	import { countLabel } from '../outline';
 	import { filledProperties, propertyDef, type PropertyOwner } from '../properties';
 	import type { DueTone, Task } from '../types';
 	import { EDITORS } from './details/editors';
@@ -19,6 +20,7 @@
 		selectedIds,
 		hiddenIds,
 		folded = false,
+		onunfold,
 		markerId = null,
 		renamingId = null,
 		onrenamed,
@@ -39,8 +41,10 @@
 		selectedIds?: ReadonlySet<string>;
 		/** Subtasks not to show (e.g. yanked, waiting to be pasted). */
 		hiddenIds?: ReadonlySet<string>;
-		/** Folded: only the line itself (title, due date, tags), no subtasks. */
+		/** Folded: only the line itself (title, due date, tags), no subtasks; the title says how many it hides. */
 		folded?: boolean;
+		/** Called when a folded task's "3 tasks" is clicked. */
+		onunfold?: () => void;
 		/** Draws a marker line below the subtask with this id, if it is one of this task's. */
 		markerId?: string | null;
 		/** The line (this task or one of its subtasks) whose title is being edited. */
@@ -109,6 +113,11 @@
 						/>
 					{:else}
 						{task.title}
+						{#if folded}
+							<button type="button" class="hidden-count" onclick={onunfold}>
+								<span class="dot" aria-hidden="true"></span>{countLabel(shownSubtasks.length, 0)}
+							</button>
+						{/if}
 					{/if}
 				</span>
 			</span>
@@ -213,6 +222,31 @@
 	.prefix {
 		flex: none;
 		color: var(--text-2);
+	}
+	/* A folded task's "· 3 tasks", right after its title; as a folded category title's. */
+	.hidden-count {
+		/* margin-left: 2px; */
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		font-size: 12px;
+		font-weight: 400;
+		color: var(--text-3);
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.hidden-count:hover {
+		color: var(--text-2);
+	}
+	.dot {
+		display: inline-block;
+		width: 3px;
+		height: 3px;
+		margin: 0 6px;
+		border-radius: 50%;
+		background: currentColor;
+		vertical-align: middle;
 	}
 	/* The negative margins let the tag chips (22px) reach into the line's padding instead of
 	   making the line taller than --line. */

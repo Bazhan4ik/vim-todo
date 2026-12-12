@@ -61,7 +61,7 @@
 		/**
 		 * Folded titles and tasks: a folded title shows none of its tasks (except while a
 		 * new task is being added to it), a folded task only its own line. Each says how
-		 * many tasks it hides: a title at its right end, a task under it.
+		 * many tasks it hides: a title at its right end, a task right after its title.
 		 */
 		foldedIds?: ReadonlySet<string>;
 		/**
@@ -73,7 +73,7 @@
 		renamingId?: string | null;
 		/** Called with the line (title, task or subtask id) the user clicked. */
 		onpick?: (id: string) => void;
-		/** Called when what a folded line says it hides ("5 tasks", "Hiding …") is clicked. */
+		/** Called when what a folded line says it hides ("5 tasks") is clicked. */
 		onunfold?: (id: string) => void;
 		/** Called when inline title editing ends (saved or cancelled). */
 		onrenamed?: () => void;
@@ -135,12 +135,6 @@
 {/snippet}
 
 {#snippet marker(nested: boolean)}<li class="marker" class:nested aria-hidden="true"></li>{/snippet}
-
-{#snippet hiding(id: string, count: number, nested: boolean)}
-	<li class="hiding" class:nested>
-		<button type="button" onclick={() => onunfold?.(id)}>Hiding {countLabel(count, 0)}</button>
-	</li>
-{/snippet}
 
 {#if nothing && !draft}
 	{#if empty}{@render empty()}{:else}<p class="empty">Nothing here yet.</p>{/if}
@@ -208,12 +202,12 @@
 						{selectedIds}
 						{hiddenIds}
 						folded={taskFolded}
+						onunfold={() => onunfold?.(task.id)}
 						{markerId}
 						{renamingId}
 						{onrenamed}
 					/>
 				</li>
-				{#if taskFolded}{@render hiding(task.id, task.subtasks.filter((s) => !hiddenIds?.has(s.id)).length, nested)}{/if}
 				{#if markerId === task.id}{@render marker(nested)}{/if}
 				{#if draft?.position?.anchorId === task.id && draft.position.side === 'below'}
 					{@render draftRow(draft, nested)}
@@ -237,7 +231,7 @@
 	li {
 		border-radius: var(--line-radius);
 	}
-	/* Tasks under a category title (and their draft row, paste marker and "Hiding …"). */
+	/* Tasks under a category title (and their draft row and paste marker). */
 	li.nested {
 		margin-left: var(--indent);
 	}
@@ -279,25 +273,6 @@
 		cursor: pointer;
 	}
 	.hidden-count:hover {
-		color: var(--text-2);
-	}
-	/* Right under a folded task, outside its highlight. */
-	.hiding {
-		margin-top: -1px;
-		padding-bottom: 6px;
-		text-align: center;
-		font-size: 11.5px;
-		line-height: 1.3;
-	}
-	.hiding button {
-		padding: 0 6px;
-		border: 0;
-		background: none;
-		font: inherit;
-		color: var(--text-3);
-		cursor: pointer;
-	}
-	.hiding button:hover {
 		color: var(--text-2);
 	}
 	.marker {
