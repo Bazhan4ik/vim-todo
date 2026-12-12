@@ -112,8 +112,7 @@
 							ondone={onrenamed}
 						/>
 					{:else}
-						{task.title}
-						{#if folded}
+						{task.title}{#if folded}
 							<button type="button" class="hidden-count" onclick={onunfold}>
 								<span class="dot" aria-hidden="true"></span>{countLabel(shownSubtasks.length, 0)}
 							</button>
@@ -225,7 +224,8 @@
 	}
 	/* A folded task's "· 3 tasks", right after its title; as a folded category title's. */
 	.hidden-count {
-		/* margin-left: 2px; */
+		/* As wide as the space that was here: the title's text ends right at its last letter. */
+		/* margin-left: 4px; */
 		padding: 0;
 		border: 0;
 		background: none;
@@ -247,6 +247,7 @@
 		border-radius: 50%;
 		background: currentColor;
 		vertical-align: middle;
+		color: var(--text-3);
 	}
 	/* The negative margins let the tag chips (22px) reach into the line's padding instead of
 	   making the line taller than --line. */
