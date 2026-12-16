@@ -387,6 +387,8 @@ export class VimStore {
 				return this.#fold('open');
 			case 'fold-close':
 				return this.#fold('close');
+			case 'restart': // only on a header line
+				return;
 			default:
 				return this.#act(command);
 		}

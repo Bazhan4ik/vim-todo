@@ -1,17 +1,15 @@
-// Where the task being worked on is kept: one setting (see core/settings.server.ts).
+// Where the Currently list is kept: one setting (see core/settings.server.ts).
 import { deleteSetting, getSetting, setSetting } from '#lib/core/settings.server.ts';
-import type { Current } from './types';
+import type { Entry } from './types';
 
 const SETTING_KEY = 'currently';
 
-/** The task being worked on, or null. It may since have been deleted or done. */
-export async function getCurrent(): Promise<Current | null> {
-	const stored = await getSetting<Current | string>(SETTING_KEY);
-	// At first only the task id was kept.
-	return typeof stored === 'string' ? { taskId: stored, startedAt: null } : stored;
+/** The Currently list, in order. Its tasks may since have been deleted or done. */
+export async function getEntries(): Promise<Entry[]> {
+	return (await getSetting<Entry[]>(SETTING_KEY)) ?? [];
 }
 
-export async function setCurrent(current: Current | null): Promise<void> {
-	if (current === null) await deleteSetting(SETTING_KEY);
-	else await setSetting(SETTING_KEY, current);
+export async function setEntries(entries: Entry[]): Promise<void> {
+	if (entries.length === 0) await deleteSetting(SETTING_KEY);
+	else await setSetting(SETTING_KEY, entries);
 }

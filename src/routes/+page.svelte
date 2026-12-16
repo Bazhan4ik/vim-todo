@@ -8,9 +8,9 @@
 	// cursor (`jobsVim`), with what its commands do in ./job-commands.ts. Importance colors the due dates in the list
 	// (`dueTone`) and its note goes into the details pane as a snippet; the vim cursor through cursorId/selectedIds/renamingId/draft; what each vim command
 	// does to tasks and categories is in ./list-commands.ts; folds (`za`) are kept in vim
-	// and remembered in a cookie (vim/folds.ts). The task being worked on (`f`) shows
-	// above the List tab's list as the Currently line, a vim `header` line without a
-	// number. `h` from the list opens today's timetable on the left (the day pane, `l`
+	// and remembered in a cookie (vim/folds.ts). The tasks to work on in turn (`f`) show
+	// above the List tab's list as the Currently lines; the first, the one being worked
+	// on, is a vim `header` line without a number. `h` from the list opens today's timetable on the left (the day pane, `l`
 	// closes it). Feature logic lives in src/lib/features/*.
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -24,7 +24,9 @@
 	import type { Command } from '#lib/features/commands/commands.ts';
 	import CommandLine from '#lib/features/commands/ui/CommandLine.svelte';
 	import { CurrentlyStore } from '#lib/features/currently/currently.store.svelte.ts';
-	import CurrentlyRow from '#lib/features/currently/ui/CurrentlyRow.svelte';
+	import { entryTitle } from '#lib/features/currently/format.ts';
+	import type { EntryKey } from '#lib/features/currently/queue.ts';
+	import CurrentlyList from '#lib/features/currently/ui/CurrentlyList.svelte';
 	import { eventBlocks, eventsBetween } from '#lib/features/day/blocks.ts';
 	import { dateIn, dayGrid, slotAt } from '#lib/features/day/grid.ts';
 	import { UPCOMING_DAYS, upcomingEvents } from '#lib/features/day/next.ts';
@@ -92,7 +94,7 @@
 	// svelte-ignore state_referenced_locally
 	const notes = new NotesStore(data.notes);
 	// svelte-ignore state_referenced_locally
-	const currently = new CurrentlyStore(data.currently);
+	const currently = new CurrentlyStore(data.currently, (key) => entryTask(key) !== null);
 	// The day pane's events, and the Calendar tab's (the week shown). A change saved through
 	// one (e.g. undone on the other tab) reloads the other, so neither shows it stale.
 	const events: EventsStore = new EventsStore({ onchange: () => void weekEvents.reload().catch(() => {}) });
@@ -161,14 +163,32 @@
 	const fullView = $derived(buildView(tasks.tasks, categories.categories));
 	const context = { tasks, categories, currently, view: () => view, fullView: () => fullView, layout: () => layout };
 
-	// The Currently line: the task being worked on, above the List tab's list while it is
-	// there and not done. `l` opens its details like a list line's; its other keys are in
-	// ./list-commands.ts.
+	// The Currently lines, above the List tab's list: the tasks and subtasks to work on, in
+	// the order they were added, while they are there and not done. Only the first, the one
+	// being worked on, is a line for the cursor: `l` opens its details like a list line's;
+	// its other keys are in ./list-commands.ts.
 	const CURRENTLY_LINE = 'currently';
-	const currentTask = $derived.by(() => {
-		const task = tab === 'list' && currently.taskId ? tasks.get(currently.taskId) : undefined;
-		return task && !task.done ? task : null;
-	});
+	const currentlyLines = $derived(
+		tab === 'list'
+			? currently.shown.flatMap((entry) => {
+					const found = entryTask(entry);
+					if (!found) return [];
+					const { task, subtask } = found;
+					const key = `${task.id}:${subtask?.id ?? ''}`;
+					const title = entryTitle(categories.name(task.categoryId), task.title, subtask?.title ?? null);
+					return [{ entry, task, subtask, key, title }];
+				})
+			: []
+	);
+	const working = $derived(currentlyLines[0] ?? null);
+
+	/** The task (and subtask) of a Currently entry, while they are there and not done. */
+	function entryTask({ taskId, subtaskId }: EntryKey) {
+		const task = tasks.get(taskId);
+		const subtask = subtaskId ? task?.subtasks.find((s) => s.id === subtaskId) : null;
+		if (!task || task.done || (subtaskId && (!subtask || subtask.done))) return null;
+		return { task, subtask: subtask ?? null };
+	}
 
 	// The deriveds below read `vim` and vim's callbacks read them, hence the annotations.
 	// svelte-ignore state_referenced_locally
@@ -183,7 +203,7 @@
 		paste: listPaste(context),
 		undo: () => undo(),
 		readOnly,
-		// `l` on a task or subtask (or the Currently line) opens its details: the title,
+		// `l` on a task or subtask (or the first Currently line) opens its details: the title,
 		// then each property.
 		details: {
 			canOpen: (id) => detailOwner(id) !== null,
@@ -208,7 +228,7 @@
 		},
 		switchTab,
 		header: {
-			lines: () => (currentTask ? [CURRENTLY_LINE] : []),
+			lines: () => (working ? [CURRENTLY_LINE] : []),
 			run: currentlyKeys(context, readOnly)
 		},
 		// h: today's timetable, its cursor on the slot it is now.
@@ -258,9 +278,9 @@
 		return event?.id ?? null;
 	}
 
-	/** The task (and subtask) a line is: a list line's, or the Currently line's task; null for a title. */
+	/** The task (and subtask) a line is: a list line's, or the first Currently line's; null for a title. */
 	function lineTask(id: string): { taskId: string; subtaskId: string | null } | null {
-		if (id === CURRENTLY_LINE) return currentTask ? { taskId: currentTask.id, subtaskId: null } : null;
+		if (id === CURRENTLY_LINE) return working ? { taskId: working.task.id, subtaskId: working.subtask?.id ?? null } : null;
 		const line = view.lines.find((l) => l.id === id);
 		return line?.taskId ? { taskId: line.taskId, subtaskId: line.subtaskId } : null;
 	}
@@ -599,13 +619,13 @@
 						<UpcomingEvents events={upcoming} now={clock.now} />
 					</div>
 				{/if}
-				{#if currentTask}
-					<!-- Only the task's own line, never its subtasks. -->
-					<CurrentlyRow
+				{#if working}
+					<CurrentlyList
 						lineId={CURRENTLY_LINE}
-						title={currentTask.title}
-						startedAt={currently.current?.startedAt ?? null}
-						estimate={currentTask.properties.estimate}
+						title={working.title}
+						waiting={currentlyLines.slice(1)}
+						startedAt={working.entry.startedAt}
+						estimate={working.subtask ? null : working.task.properties.estimate}
 						now={clock.now}
 						cursor={onCurrently}
 						onpick={() => vim.pick(CURRENTLY_LINE)}

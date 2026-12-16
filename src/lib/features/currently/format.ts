@@ -1,5 +1,6 @@
-// What the Currently line says about time: how long ago work started and, with a time
-// estimate, how long is left. Pure.
+// What the Currently lines say: a title with its category's (and a subtask's with its
+// task's), and, for the one
+// being worked on, how long ago work started and, with a time estimate, how long is left. Pure.
 import { MINUTE } from '#lib/core/time.ts';
 
 export interface CurrentlyTimes {
@@ -18,6 +19,11 @@ export function currentlyTimes(startedAt: string, estimate: number | null, now: 
 	const left = estimate - elapsed;
 	if (left > 0) return { started, finish: `finish in ${minutes(left)}`, over: false };
 	return { started, finish: left === 0 ? 'finish now' : `over by ${minutes(-left)}`, over: left < 0 };
+}
+
+/** "Category: Task", or "Category: Task: Subtask" for a subtask; without a category, "Task". */
+export function entryTitle(category: string | null, task: string, subtask: string | null): string {
+	return [category, task, subtask].filter((part) => part !== null).join(': ');
 }
 
 /** 32 -> "32 min", 60 -> "1 h", 95 -> "1 h 35 min" */

@@ -8,6 +8,8 @@ import { notify } from '#lib/core/notify.svelte.ts';
 import { notifyUndoable, remember } from '#lib/core/undo.svelte.ts';
 import type { CategoriesStore } from '#lib/features/categories/categories.store.svelte.ts';
 import type { CurrentlyStore } from '#lib/features/currently/currently.store.svelte.ts';
+import { entryTitle } from '#lib/features/currently/format.ts';
+import { sameEntry, type EntryKey } from '#lib/features/currently/queue.ts';
 import {
 	countLabel,
 	deletePlan,
@@ -31,7 +33,7 @@ import type { LinesAction, VimOptions } from '#lib/features/vim/vim.store.svelte
 interface Context {
 	tasks: TasksStore;
 	categories: CategoriesStore;
-	/** The task being worked on (the Currently line). */
+	/** The tasks to work on, in turn (the Currently lines). */
 	currently: CurrentlyStore;
 	/** What is on screen (yanked lines hidden). */
 	view: () => View;
@@ -59,50 +61,88 @@ export function listActions({ tasks, categories, currently, view }: Context): Re
 		},
 		// dd: a title deletes the category and its tasks, a task the task, a subtask the subtask.
 		// No question asked: `u` brings them back.
-		delete: async (ids) => {
-			const plan = deletePlan(view().lines, ids);
-			for (const id of plan.sectionIds) await removeSection(id, { tasks, categories });
-			await tasks.removeMany(plan);
-		},
+		delete: (ids) =>
+			keepingFirst(currently, async () => {
+				const plan = deletePlan(view().lines, ids);
+				for (const id of plan.sectionIds) await removeSection(id, { tasks, categories });
+				await tasks.removeMany(plan);
+			}),
 		// Enter: tick or untick each task and subtask on its own (titles are skipped).
-		toggle: (ids) => tasks.setDone(togglePlan(view(), ids)),
-		// f: the task becomes the one being worked on (a subtask's task: the Currently line
-		// shows tasks only); f on it again, it stops being.
+		toggle: (ids) => keepingFirst(currently, () => tasks.setDone(togglePlan(view(), ids))),
+		// f: the tasks and subtasks go to the end of the Currently list, to work on in turn;
+		// f on ones all on it already takes them off.
 		focus: (ids) => {
-			const taskIds = new Set(ids.flatMap((id) => view().lines.find((l) => l.id === id)?.taskId ?? []));
-			if (taskIds.size !== 1) {
-				if (taskIds.size > 1) notify('Pick one task to work on.');
-				return;
+			const keys = ids.flatMap((id): EntryKey[] => {
+				const line = view().lines.find((l) => l.id === id);
+				return line?.taskId ? [{ taskId: line.taskId, subtaskId: line.subtaskId }] : [];
+			});
+			if (keys.length === 0) return;
+			if (keys.every((key) => currently.has(key))) {
+				return currently.remove(keys, `took ${entriesLabel(tasks, keys)} off Currently`);
 			}
-			const task = tasks.get([...taskIds][0]);
-			if (!task) return;
-			if (task.done) return notify('That task is done already.');
-			if (currently.taskId === task.id) return currently.stop(`stopped working on “${short(task.title)}”`);
-			return currently.start(task.id, `started working on “${short(task.title)}”`);
+			const added = keys.filter((key) => !currently.has(key) && currently.live(key));
+			if (added.length === 0) return notify(keys.length === 1 ? 'That one is done already.' : 'Those are done already.');
+			return currently.add(added, `added ${entriesLabel(tasks, added)} to Currently`);
 		}
 	};
 }
 
 /**
- * Keys on the Currently line (the moves, `l` / `h` and `u` work as on any line): Enter
- * ticks the task and takes it off the line, `dd` (or `f`) only takes it off the line,
- * the task stays in the list. Each is one undo step.
+ * Runs `change` (ticking or deleting lines); if that takes the one being worked on off
+ * the Currently list, the next one starts now. Undoing the change brings the first back
+ * as it was, so this records nothing.
+ */
+async function keepingFirst(currently: CurrentlyStore, change: () => Promise<unknown>) {
+	const before = currently.first;
+	await change();
+	const after = currently.first;
+	if (before && after && !sameEntry(before, after)) await currently.startFirst();
+}
+
+/**
+ * Keys on the Currently line, the first one (the moves, `l` / `h` and `u` work as on any
+ * line): Enter ticks it and takes it off the list, `dd` (or `f`) only takes it off, the
+ * task stays in the list; either way the next one starts now. Backspace starts it over,
+ * from now. Each is one undo step.
  */
 export function currentlyKeys({ tasks, currently }: Pick<Context, 'tasks' | 'currently'>, readOnly?: () => void) {
 	return async (_id: string, command: Command) => {
-		const before = currently.current;
-		const task = before ? tasks.get(before.taskId) : undefined;
-		if (!task || (command !== 'toggle' && command !== 'delete' && command !== 'focus')) return;
+		const first = currently.first;
+		if (!first || (command !== 'toggle' && command !== 'delete' && command !== 'focus' && command !== 'restart')) return;
 		if (readOnly) return readOnly();
-		const title = `“${short(task.title)}”`;
-		if (command !== 'toggle') return currently.stop(`stopped working on ${title}`);
-		await tasks.update(task.id, { done: true });
-		await currently.replace(null);
+		const title = entriesLabel(tasks, [first]);
+		if (command === 'restart') return currently.restart(`started ${title} over`);
+		if (command !== 'toggle') return currently.remove([first], `took ${title} off Currently`);
+		const before = currently.entries;
+		// Worked out before the tick, which takes it out of `shown`.
+		const after = currently.without([first]);
+		await setEntryDone(tasks, first, true);
+		await currently.replace(after);
 		notifyUndoable(`Done: ${title}.`, `finished ${title}`, async () => {
-			await tasks.update(task.id, { done: false });
+			await setEntryDone(tasks, first, false);
 			await currently.replace(before);
 		});
 	};
+}
+
+/** Ticks or unticks the task or subtask of a Currently entry; records nothing. */
+async function setEntryDone(tasks: TasksStore, { taskId, subtaskId }: EntryKey, done: boolean) {
+	const task = tasks.get(taskId);
+	if (!task) return;
+	if (subtaskId === null) return tasks.update(taskId, { done });
+	await tasks.update(taskId, { subtasks: task.subtasks.map((s) => (s.id === subtaskId ? { ...s, done } : s)) });
+}
+
+/** “Task” or “Task: Subtask” for one (no category, to keep toasts short), else how many. */
+function entriesLabel(tasks: TasksStore, keys: readonly EntryKey[]): string {
+	if (keys.length !== 1) {
+		const subtasks = keys.filter((key) => key.subtaskId !== null).length;
+		return countLabel(keys.length - subtasks, subtasks);
+	}
+	const { taskId, subtaskId } = keys[0];
+	const task = tasks.get(taskId);
+	const subtask = subtaskId ? task?.subtasks.find((s) => s.id === subtaskId) : null;
+	return `“${short(entryTitle(null, task?.title ?? '', subtask?.title ?? null))}”`;
 }
 
 function short(text: string, max = 40) {

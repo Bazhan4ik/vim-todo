@@ -1,5 +1,5 @@
 import { listCategories } from '#lib/features/categories/categories.repo.server.ts';
-import { getCurrent } from '#lib/features/currently/currently.server.ts';
+import { getEntries } from '#lib/features/currently/currently.server.ts';
 import { listJobs } from '#lib/features/jobs/jobs.repo.server.ts';
 import { listNotes } from '#lib/features/notes/notes.repo.server.ts';
 import { listTasks } from '#lib/features/tasks/tasks.repo.server.ts';
@@ -12,7 +12,7 @@ export const load: PageServerLoad = async ({ cookies }) => {
 		listCategories(),
 		listJobs(),
 		listNotes(),
-		getCurrent()
+		getEntries()
 	]);
 	return { tasks, categories, jobs, notes, currently, folded: readFolds(cookies.get(FOLDS_COOKIE)) };
 };

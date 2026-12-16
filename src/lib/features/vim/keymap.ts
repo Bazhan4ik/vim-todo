@@ -39,7 +39,8 @@ export type Command =
 	| 'fold-close'
 	| 'next-tab'
 	| 'previous-tab'
-	| 'to-tabs';
+	| 'to-tabs'
+	| 'restart';
 
 /**
  * The list commands that change something (`y` too: it only leads to `p`). A device that
@@ -51,7 +52,8 @@ export const CHANGING_COMMANDS: ReadonlySet<Command> = new Set<Command>([
 	'open-below',
 	'open-above',
 	'yank',
-	'paste'
+	'paste',
+	'restart'
 ]);
 
 /**
@@ -81,8 +83,10 @@ export const KEYMAP: Record<string, Command> = {
 	'<<': 'outdent',
 	dd: 'delete',
 	'<Enter>': 'toggle',
-	// "Focus": the task you are working on now (the Currently line above the list).
+	// "Focus": the task goes on the Currently list above the list, to work on in turn.
 	f: 'focus',
+	// On the Currently line: the task being worked on starts over, from now.
+	'<Backspace>': 'restart',
 	y: 'yank',
 	p: 'paste',
 	u: 'undo',

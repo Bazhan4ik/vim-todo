@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MINUTE } from '#lib/core/time.ts';
-import { currentlyTimes, minutes } from './format';
+import { currentlyTimes, entryTitle, minutes } from './format';
 
 const START = '2026-11-30T10:00:00.000Z';
 const at = (min: number) => Date.parse(START) + min * MINUTE;
@@ -24,5 +24,14 @@ describe('minutes', () => {
 		expect(minutes(5)).toBe('5 min');
 		expect(minutes(60)).toBe('1 h');
 		expect(minutes(125)).toBe('2 h 5 min');
+	});
+});
+
+describe('entryTitle', () => {
+	it("puts the category first, then the task's title, then a subtask's", () => {
+		expect(entryTitle(null, 'Report', null)).toBe('Report');
+		expect(entryTitle('Work', 'Report', null)).toBe('Work: Report');
+		expect(entryTitle(null, 'Report', 'Draft intro')).toBe('Report: Draft intro');
+		expect(entryTitle('Work', 'Report', 'Draft intro')).toBe('Work: Report: Draft intro');
 	});
 });

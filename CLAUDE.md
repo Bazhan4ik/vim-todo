@@ -32,7 +32,7 @@ open its folder; to remove one, delete the folder and the few lines that referen
 | Vim-style keyboard navigation | `features/vim/` | `keymap.ts` (keys and sequences like `>>` → command; add shortcuts here), `cursor.ts` (pure cursor movement and ranges), `vim.store.svelte.ts` (where the cursor is: the list, the details pane or the tab bar; select mode, register, folds, renaming, draft), `folds.ts` (folds remembered per device in a cookie), `screen.ts` (where lines are on screen, by their `data-line`: keeping the cursor in view, Ctrl+D / Ctrl+U, `zz`), `ui/VimKeys.svelte` (window key listener), `ui/VimStatus.svelte` (select / yanked badge) |
 | Job positions (the Jobs tab) | `features/jobs/` | `types.ts` (the job shape, `readJob`: reads searcher documents leniently, `sortJobs`, zod for what the app writes), `jobs.repo.server.ts` (only writes your fields, see docs/job-schema.md), `jobs.store.svelte.ts` (browser state, optimistic, undo), `view.ts` (pure: jobs as lines + subtasks, and what each vim command does to them), `format.ts` (pure: pay, deadline, the details pane's lines), `ui/` (`JobList`, `JobRow`, `JobDetails`; they reuse the task list's `DraftRow`, `RenameInput`, tag chips and detail editors) |
 | Notes (the Notes tab) | `features/notes/` | `types.ts` (a note is one Markdown `body`; zod; `sortNotes`: newest first), `format.ts` (pure: a note as its title, the first line, and its content, the rest: `splitNote`, `withTitle`, `withContent`; the editor's `NOTE_LINES`), `notes.repo.server.ts` (collection `notes`; deleted notes go to a trash, purged after 30 days), `notes.store.svelte.ts` (`create`, `rename`, `setContent`, `removeMany` undoable; `saveContent` saves while typing), `ui/NoteList.svelte` (one line per note: its title), `ui/NoteEditor.svelte` (the title, then the content, down to the bottom of the screen, where the editor's mode bar is; the pane is twice as wide as a task's details), `ui/MarkdownEditor.svelte` (the content's editor: CodeMirror 6 with vim keys from `@replit/codemirror-vim`; Esc in normal mode and `k` on its first line leave it, `:q` / `:w` are defined here; knows nothing about notes), `ui/live-preview.ts` (Obsidian-style: the Markdown shown formatted, its signs hidden except on the cursor's lines; task boxes tick) |
-| The task being worked on (Currently) | `features/currently/` | `types.ts` (`{ taskId, startedAt }`), `currently.server.ts` (kept as one setting), `currently.store.svelte.ts` (browser state; `start` / `stop` undoable, `replace` plain), `format.ts` (pure: "started 32 min ago", "finish in 18 min"), `ui/CurrentlyRow.svelte` (the line above the list) |
+| The tasks to work on, in turn (Currently) | `features/currently/` | `types.ts` (an entry: `{ taskId, subtaskId, startedAt }`), `queue.ts` (pure: the list as a queue, `withAdded` / `without` / `restarted`; an entry is shown while its task or subtask is there and not done, `Live`; when the first goes, the next starts), `currently.server.ts` (kept as one setting), `currently.store.svelte.ts` (browser state; `add` / `remove` / `restart` undoable, `replace` / `startFirst` plain), `format.ts` (pure: "Category: Task: Subtask", "started 32 min ago", "finish in 18 min"), `ui/CurrentlyList.svelte` (the lines above the list) |
 | The day pane (today's timetable) | `features/day/` | `grid.ts` (pure: a day in the user's timezone as `SLOT_MINUTES` slots of real time, right on daylight-saving days; `slotAt`, `minutesIn`), `blocks.ts` (pure: events as blocks on that grid, overlapping ones side by side; `eventsBetween`), `next.ts` (pure: the events coming up, "in 25 min"), `ui/UpcomingEvents.svelte`, `ui/DayPane.svelte` (hour lines, events, the cursor or selection, the current-time line, a new event's title: `ui/EventDraft.svelte`). Knows events only as `{ id, title, start, end }` |
 | The week (the Calendar tab) | `features/week/` | `week.ts` (pure: seven days from `WEEK_STARTS_ON` as `ROWS` of `ROW_MINUTES` by the wall clock, the same for every day, so they line up on daylight-saving days; `weekDays`, `moveCursor`, `weekBlocks`: day/blocks.ts's blocks placed by the wall clock; `rangeInstants`: the time some rows cover), `screen.ts` (the rows' size, `ROW_PX`; which are in view, keeping the cursor in view, centring: measured from `[data-week-scroller]`), `week.store.svelte.ts` (the cursor: a date and a row, the week shown is the cursor's, `first`; select mode, which stays in the cursor's day; the rows `i` and `dd` apply to, `range`; the new event's rows, `draft`), `ui/WeekView.svelte` (the days given, the week's seven or one: their names, today's underlined, then the rows, scrolling inside it; drawn like `DayPane`, with its `EventDraft` for a new event's title). Uses only day/'s pure `grid.ts` and `blocks.ts` and `EventDraft`; knows nothing about keys |
 | An event's details (Enter on the Calendar tab) | `features/event-details/` | `format.ts` (pure: the pane's lines, `EVENT_LINES`: the title, the Display box, then the date, time and length, each a label and a value, `eventFacts`; add a line there), `event-details.store.svelte.ts` (the event open, which closes by itself if it goes away, the line the cursor is on and the one being edited), `ui/EventDetails.svelte` (drawn like a task's details; the title typed over with the tasks' `RenameInput`) |
@@ -105,16 +105,20 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
   `hiddenIds`, `foldedIds`, `markerId`, `renamingId`, `draft`, plus callbacks). There is no add box:
   `o` / `O` open a draft row; "#Name" there creates a category that takes the tasks below
   it in that section.
-- **Currently** (`f` on a task, or a subtask's task; `f` on it again stops): the task being
-  worked on shows above the List tab's list as one line, "CURRENTLY:" + its title (never
-  its subtasks), no box, then how long ago it was started and, with a time estimate, how
-  long is left ("finish in 18 min", then "over by 5 min"); the task stays in the list too.
-  Only while it exists and is not done. It is a `header` line of the tasks' `VimStore`:
+- **Currently** (`f` on tasks or subtasks adds them at the end; `f` on ones all on it
+  already takes them off): the tasks to work on, in the order added, above the List tab's
+  list, one line each, after its category ("Work: Report", a subtask "Work: Report: Draft
+  intro"; a task never with its subtasks); they
+  stay in the list too. Only while they exist and are not done. The first is the one being
+  worked on: a flashing red dot before its title, then how long ago it was started and,
+  with a time estimate, how long is left ("finish in 18 min", then "over by 5 min"); the
+  others are titles only. Only the first is a `header` line of the tasks' `VimStore`:
   the cursor gets there with `k` from the first line (`j` from the tab bar), it has no
-  number (line 1 is the list's first), `l` / `h` open / close the task's details (the
-  page's `lineTask` maps it to its task), and its other keys go to `currentlyKeys` in
-  `list-commands.ts`: Enter ticks the task and takes it off the line, `dd` only takes it
-  off (each one undo step).
+  number (line 1 is the list's first), `l` / `h` open / close its details (the page's
+  `lineTask` maps it to its task or subtask), and its other keys go to `currentlyKeys` in
+  `list-commands.ts`: Enter ticks it and takes it off, `dd` only takes it off, Backspace
+  starts it over ("started just now"); each one undo step. When the first goes (also when
+  ticked or deleted in the list, `keepingFirst`), the next one starts now.
 - **Sections** (`}` / `{`): the cursor jumps to the next / previous category title, skipping
   the tasks: `VimStore` goes to the first line of the next / previous run of lines with the
   same `group` (the tasks without a category are one too). From a task, `{` goes to the
@@ -190,7 +194,7 @@ in `src/app.css`. Environment variables are declared in `src/env.ts`.
 | --- | --- |
 | `GET/POST /api/tasks`, `PATCH/DELETE /api/tasks/[id]`, `POST /api/tasks/[id]/restore`, `POST /api/tasks/reorder`, `POST /api/tasks/nest`, `POST /api/tasks/unnest`, `POST /api/tasks/delete` (bulk), `POST /api/tasks/restore` (bulk), `POST /api/tasks/discard` (remove for good: undo of creating) | tasks (nest = tasks become subtasks of another; unnest = the reverse) |
 | `GET/POST /api/categories` (POST takes `after` + `taskIds` to insert and split a section), `PATCH/DELETE /api/categories/[id]` (`?tasks=delete` also trashes its tasks), `POST /api/categories/reorder`, `POST /api/categories/restore` (Undo) | categories |
-| `GET/POST /api/currently` (`{ current: { taskId, startedAt } }`, null = none) | the task being worked on |
+| `GET/POST /api/currently` (`{ entries: [{ taskId, subtaskId, startedAt }] }`, in order) | the tasks to work on, in turn |
 | `GET /api/events?from=&to=` (ISO; the events overlapping that span; `&displayed=1`: and every displayed one after `from`), `POST /api/events` (`{ title, start, end }`), `PATCH /api/events/[id]` (`{ title?, display? }`), `POST /api/events/delete` (to the trash), `POST /api/events/restore` (Undo), `DELETE /api/events/[id]` (for good: undo of creating) | events |
 | `GET /api/importance?tz=` | importance report for all open tasks |
 | `GET /api/calendar/connect`, `GET /api/calendar/callback`, `POST /api/calendar/disconnect` | Google OAuth |
